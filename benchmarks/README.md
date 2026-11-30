@@ -1,5 +1,9 @@
 # Backend benchmarks
 
+Benchmark tooling for **v0.5.0**. The recorded campaigns retain their original
+pre-release build labels and measured source hashes; the exact source snapshot
+is linked below. Version metadata changes do not alter those measurements.
+
 This benchmark times complete unforced ETD4-B timesteps on square grids with 3/2-rule padding. Each step
 contains four nonlinear right-hand-side evaluations; each evaluation performs four inverse FFTs,
 one physical-space Jacobian product, and one forward FFT.

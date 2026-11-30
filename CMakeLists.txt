@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(NavierStokes2D VERSION 0.4.0 LANGUAGES C CXX)
+project(NavierStokes2D VERSION 0.5.0 LANGUAGES C CXX)
 
 find_package(Git QUIET)
 set(NS2D_GIT_COMMIT "unknown")

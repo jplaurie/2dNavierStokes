@@ -1,5 +1,8 @@
 # Plotting and movies
 
+Analysis tools for solver **v0.5.0**. The statistical averaging CLI reads saved
+instantaneous columns from both pre-v0.5 histories and the extended CSV format.
+
 These notebooks and scripts read the current solver output format directly.
 The notebooks write publication-ready PDF figures, while the command-line
 movie generators produce MP4 or GIF animations. The physical-field tools read

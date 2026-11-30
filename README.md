@@ -4,7 +4,13 @@ A C++20 solver for the doubly periodic two-dimensional vorticity equation. It
 uses a dealiased pseudo-spectral method, supports deterministic and stochastic
 forcing, and writes restartable simulations with CSV diagnostics.
 
-Current release: `v0.4.0` (2026-10-08).
+Current release: `v0.5.0` (2026-11-30).
+
+Version 0.5 adds independent diagnostic sampling, averages that continue across
+restarts, burn-in/time-weighted statistical analysis, and refreshed backend and
+thread-scaling benchmarks. See [diagnostic sampling](#diagnostic-sampling-and-running-averages)
+and the [analysis guide](scripts/README.md#statistical-averages-and-burn-in).
+New restart metadata uses version 4; older executables cannot read it.
 
 Five executables share the same model, parameter format, integration methods,
 and output format:
@@ -522,6 +528,7 @@ tests/
   regression.py               output, restart, and backend regression tests
   hdf5_output.py              HDF5 round-trip and exporter tests
 scripts/
+  time_average.py            streaming time-window averages and scalar statistics
   ns2d_plotting.py            shared readers, styling, and velocity recovery
   *.ipynb                     physical and diagnostic PDF plotting notebooks
   movie_*.py                  MP4/GIF field, spectrum, and flux movies
@@ -542,11 +549,12 @@ the same parameter, forcing, integration, diagnostic, and restart paths.
 
 ## Version history
 
-These versions were assigned retrospectively to the main development milestones;
-the dates below are the dates of the tagged commits.
+Earlier versions identify the main development milestones. The dates below
+record those milestones and subsequent release updates.
 
 | Version | Date | Changes |
 | --- | --- | --- |
+| `v0.5.0` | 2026-11-30 | Added independent diagnostic sampling, restart-persistent averages and cadence, version-4 restart metadata, burn-in/time-weighted analysis with scalar uncertainty estimates, scaled compensated accumulation and stricter input validation. Refreshed backend, CPU-thread and CUDA-graph benchmarks with 255 trials and preserved source provenance. |
 | `v0.4.0` | 2026-10-08 | Unified backend time stepping, distributed MPI state, FFTW planning/wisdom, optional CUDA graphs, HDF5 field I/O/export, build provenance, CPU CI coverage, and defensive provenance, exporter, transaction, and workspace checks. |
 | `v0.3.0` | 2026-10-04 | Added the mixed-precision CUDA path, reproducible multi-backend benchmarks and performance plots; clarified typed configuration and the CUDA implementation and expanded regression coverage. |
 | `v0.2.0` | 2026-09-16 | Refactored the shared solver, reduced CUDA transfers for stochastic forcing and added plotting, diagnostic-notebook and movie tools. |

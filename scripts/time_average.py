@@ -8,6 +8,7 @@ record diagnostics, not a certification of stationarity.
 from __future__ import annotations
 
 import argparse
+from array import array
 import csv
 import hashlib
 import itertools
@@ -22,6 +23,32 @@ QUANTITIES = {
 }
 
 
+class ScaledSum:
+    """Compensated weighted sum in units of the largest observed magnitude."""
+    __slots__ = ("scale", "total", "correction")
+
+    def __init__(self):
+        self.scale = self.total = self.correction = 0.0
+
+    def add(self, value, weight=1.0):
+        magnitude = abs(value)
+        if magnitude > self.scale:
+            factor = self.scale/magnitude
+            self.total *= factor
+            self.correction *= factor
+            self.scale = magnitude
+        term = (value/self.scale)*weight if self.scale else 0.0
+        updated = self.total + term
+        if abs(self.total) >= abs(term):
+            self.correction += (self.total-updated) + term
+        else:
+            self.correction += (term-updated) + self.total
+        self.total = updated
+
+    def mean(self, weight):
+        return ((self.total+self.correction)/weight)*self.scale
+
+
 def numeric_rows(path, columns):
     """Read instantaneous columns only, tolerating repeated concatenated headers."""
     with Path(path).open(newline="") as stream:
@@ -30,16 +57,20 @@ def numeric_rows(path, columns):
             raise ValueError(f"{path}: missing columns {columns}")
         for line, row in enumerate(reader, 2):
             if row.get("time") == "time" and row.get("frame") == "frame":
+                if any(row.get(name) != name for name in columns):
+                    raise ValueError(f"{path}:{line}: inconsistent repeated CSV header")
                 continue
             try:
                 values = {name: int(row[name]) if name == "frame" else float(row[name])
                           for name in columns}
             except (ValueError, TypeError) as error:
                 raise ValueError(f"{path}:{line}: invalid numeric row") from error
+            if not 0 <= values["frame"] <= 2**64-1:
+                raise ValueError(f"{path}:{line}: invalid frame")
             if not all(math.isfinite(value) for value in values.values()):
                 raise ValueError(f"{path}:{line}: non-finite values")
-            if values["time"] < 0 or not 0 <= values["frame"] <= 2**64-1:
-                raise ValueError(f"{path}:{line}: invalid time/frame")
+            if values["time"] < 0:
+                raise ValueError(f"{path}:{line}: invalid time")
             yield values
 
 
@@ -84,28 +115,27 @@ def average_histories(directory, start_time=None, end_time=None, averaging="trap
             continue
         values = [a + b for a, b in zip(spectra, fluxes)]
         if sums is None:
-            sums = [[0.0] * 4 for _ in grid]
+            sums = [[ScaledSum() for _ in range(4)] for _ in grid]
             first = (frame, time)
         selection_hash.update(f"{frame},{time:.17g}\n".encode())
         if averaging == "samples":
             for target, row in zip(sums, values):
-                for i, value in enumerate(row):
-                    target[i] += value
+                for total, value in zip(target, row):
+                    total.add(value)
             total_weight += 1
         elif previous is not None:
-            dt = time - last[1]
+            dt = time-last[1]
             for target, before, after in zip(sums, previous, values):
-                for i, (a, b) in enumerate(zip(before, after)):
-                    target[i] += 0.5 * dt * (a + b)
-            total_weight += dt
+                for total, a, b in zip(target, before, after):
+                    total.add(a, 0.5*dt)
+                    total.add(b, 0.5*dt)
+            total_weight = time-first[1]
         previous, last = values, (frame, time)
         count += 1
     if count == 0:
         raise ValueError("no frames in selected time range")
-    if count == 1 and averaging == "trapezoid":
-        means = previous
-    else:
-        means = [[value / total_weight for value in row] for row in sums]
+    means = previous if count == 1 and averaging == "trapezoid" else [
+        [total.mean(total_weight) for total in row] for row in sums]
     if not all(math.isfinite(value) for row in means for value in row):
         raise ValueError("averaging overflow")
     return {"wavenumber": grid, "means": means, "frames": count,
@@ -117,10 +147,16 @@ def average_histories(directory, start_time=None, end_time=None, averaging="trap
 def estimate_series(times, values):
     """Initial-positive paired autocorrelations and nonoverlapping batch means."""
     n = len(values)
-    mean = statistics.fmean(values)
-    variance = statistics.variance(values) if n > 1 else None
+    if n == 0 or len(times) != n:
+        raise ValueError("times and values must have equal nonzero lengths")
+    scale = max(abs(value) for value in values)
+    normalized_mean = statistics.fmean(value/scale for value in values) if scale else 0.0
+    mean = normalized_mean*scale
+    deviations = array("d", (value/scale-normalized_mean for value in values)) if scale else array("d", [0.0])*n
+    denominator = math.fsum(value*value for value in deviations)
+    sigma = math.sqrt(denominator/(n-1))*scale if n > 1 else None
     result = dict(samples=n, sample_mean=mean,
-                  sample_standard_deviation=math.sqrt(variance) if variance is not None else None,
+                  sample_standard_deviation=sigma if sigma is None or math.isfinite(sigma) else None,
                   effective_sample_count_estimate=None, integrated_autocorrelation_time_estimate=None,
                   statistical_inefficiency_estimate=None,
                   standard_error_from_batch_means=None, drift_screen="insufficient_samples")
@@ -132,10 +168,8 @@ def estimate_series(times, values):
         result["drift_screen"] = "irregular_sampling"
         return result
     # A short or constant record cannot establish an effective sample count.
-    if n < 16 or variance == 0:
+    if n < 16 or denominator == 0:
         return result
-    deviations = [value - mean for value in values]
-    denominator = sum(value*value for value in deviations)
     def correlation(lag):
         return sum(deviations[i]*deviations[i+lag] for i in range(n-lag)) / denominator
     tau = 1.0
@@ -148,44 +182,56 @@ def estimate_series(times, values):
             break
         tau += 2*pair
     block_size = max(1, math.ceil(2*tau))
-    blocks = [statistics.fmean(values[i:i+block_size])
+    blocks = [statistics.fmean(deviations[i:i+block_size])
               for i in range(0, n-block_size+1, block_size)]
-    sem = math.sqrt(statistics.variance(blocks)/len(blocks)) if len(blocks) >= 4 else None
+    sem = math.sqrt(statistics.variance(blocks)/len(blocks))*scale if len(blocks) >= 4 else None
     half = n//2
-    drift = statistics.fmean(values[half:]) - statistics.fmean(values[:half])
+    normalized_drift = statistics.fmean(deviations[half:]) - statistics.fmean(deviations[:half])
+    drift = normalized_drift*scale
+    drift_screen = ("no_drift_detected" if abs(normalized_drift) <= 4*(sem/scale) else "drift_detected") if sem is not None else "insufficient_samples"
     result.update(effective_sample_count_estimate=n/tau, integrated_autocorrelation_time_estimate=0.5*tau*spacing,
                   statistical_inefficiency_estimate=tau,
                   block_size=block_size, block_count=len(blocks),
                   autocorrelation_truncated=truncated,
-                  standard_error_from_batch_means=sem, late_minus_early_mean=drift,
-                  drift_screen=("no_drift_detected" if abs(drift) <= 4*sem else "drift_detected")
-                  if sem is not None else "insufficient_samples")
+                  standard_error_from_batch_means=sem if sem is None or math.isfinite(sem) else None,
+                  late_minus_early_mean=drift if math.isfinite(drift) else None,
+                  drift_screen=drift_screen)
     return result
 
 
-def scalar_statistics(path, start_time, end_time, averaging):
+def scalar_statistics(path, start_time, end_time, averaging, expected_selection=None):
     columns = ("energy", "enstrophy", "energy_dissipation_drag", "energy_dissipation_viscosity",
                "enstrophy_dissipation_drag", "enstrophy_dissipation_viscosity")
-    rows = []
+    times = array("d")
+    histories = {name: array("d") for name in columns}
+    selection_hash = hashlib.sha256()
     previous = (-1, -1.0)
     for row in numeric_rows(path, ("time", "frame", *columns)):
         if row["frame"] <= previous[0] or row["time"] <= previous[1]:
             raise ValueError("diagnostics contain overlapping frames or non-increasing times")
         previous = row["frame"], row["time"]
         if start_time <= row["time"] <= end_time:
-            rows.append(row)
-    if not rows:
+            times.append(row["time"])
+            for name in columns:
+                histories[name].append(row[name])
+            selection_hash.update(f"{row['frame']},{row['time']:.17g}\n".encode())
+    if expected_selection is not None and (len(times) != expected_selection["frames"] or
+            selection_hash.hexdigest() != expected_selection["selection_sha256"]):
+        raise ValueError("diagnostics and spectra/fluxes have different selected frames or times")
+    if not times:
         return {"status": "no_scalar_samples"}
-    times = [row["time"] for row in rows]
     results = {}
-    for column in columns:
-        values = [row[column] for row in rows]
+    for column, values in histories.items():
         estimate = estimate_series(times, values)
-        if averaging == "trapezoid" and len(rows) > 1:
-            estimate["selected_mean"] = sum(0.5*(b-a)*(x+y)
-                for a,b,x,y in zip(times,times[1:],values,values[1:])) / (times[-1]-times[0])
+        if averaging == "trapezoid" and len(times) > 1:
+            total = ScaledSum()
+            for i in range(1, len(times)):
+                weight = 0.5*(times[i]-times[i-1])
+                total.add(values[i-1], weight)
+                total.add(values[i], weight)
+            estimate["selected_mean"] = total.mean(times[-1]-times[0])
         else:
-            estimate["selected_mean"] = statistics.fmean(values)
+            estimate["selected_mean"] = estimate["sample_mean"]
         # Batch SEM describes the sample mean, not an unequal-time weighted mean.
         results[column] = estimate
     return results
@@ -202,19 +248,21 @@ def main():
     try:
         result = average_histories(args.input_dir, args.start_time, args.end_time, args.averaging)
         scalar = scalar_statistics(args.input_dir / "diagnostics.csv", result["first_time"],
-                                   result["last_time"], args.averaging)
-        # Refuse to overwrite source data or any prior analysis.
-        args.output_dir.mkdir(parents=True, exist_ok=False)
+                                   result["last_time"], args.averaging, expected_selection=result)
         columns = [name for names in QUANTITIES.values() for name in names]
-        with (args.output_dir / "averages.dat").open("w") as stream:
-            stream.write("# wavenumber " + " ".join(columns) + "\n")
-            for k, means in zip(result.pop("wavenumber"), result.pop("means")):
-                stream.write(" ".join(f"{value:.17e}" for value in (k, *means)) + "\n")
+        grid, means = result.pop("wavenumber"), result.pop("means")
         result.update(input_directory=str(args.input_dir.resolve()), scalar_statistics=scalar,
                       uncertainty_scope="Batch errors describe equally spaced scalar sample means. "
                       "No spectral error bars or stationarity certification are inferred.",
                       autocorrelation_reference="https://itl.nist.gov/div898/handbook/eda/section3/eda35c.htm")
-        (args.output_dir / "summary.json").write_text(json.dumps(result, indent=2, allow_nan=False)+"\n")
+        # Validate JSON before creating outputs, including all scalar estimates.
+        summary = json.dumps(result, indent=2, allow_nan=False)+"\n"
+        args.output_dir.mkdir(parents=True, exist_ok=False)
+        with (args.output_dir / "averages.dat").open("w") as stream:
+            stream.write("# wavenumber " + " ".join(columns) + "\n")
+            for k, row in zip(grid, means):
+                stream.write(" ".join(f"{value:.17e}" for value in (k, *row)) + "\n")
+        (args.output_dir / "summary.json").write_text(summary)
     except (ValueError, OSError) as error:
         parser.exit(1, f"error: {error}\n")
     print(f"Wrote averages.dat and summary.json to {args.output_dir}")

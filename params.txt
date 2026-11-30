@@ -3,10 +3,20 @@ nx 256
 ny 256
 aspectRatio 1.0
 timeStep 1.e-4
+# Additional steps per invocation; an existing restart resumes automatically.
 numberOfSteps 9999999999
+# Write fields, CSV rows and checkpoints every 1000 steps and at the final step.
 outputIntervalSteps 1000
-# Zero samples at field-output events; positive values sample independently.
+# 0 samples output events. Set 100, for example, to measure every 100 steps
+# without writing extra snapshots or CSV rows. A positive cadence includes the
+# initial state; off-cadence output/final steps do not add samples.
+# *_average sums/counts and sampling phase survive restarts. segment_mean_*
+# columns still average the current invocation's output events only.
 diagnosticSampleIntervalSteps 0
+# Online averages include the initial transient. For a chosen burn-in/time
+# window, use scripts/time_average.py --input-dir output --start-time 10
+# --output-dir analysis/after_t10. Offline analysis uses saved frames only;
+# it cannot recover the individual unsaved diagnostic samples.
 
 integrator etd4
 betaPlane false
@@ -26,11 +36,15 @@ targetEnergyInjectionRate 0
 randomSeed 0
 
 writeModeDiagnostics true
+# HDF5 reduces field-file size on HDF5-enabled builds; CSVs remain unchanged.
 fieldOutputFormat text
 hdf5CompressionLevel 0
 fftwPlanning estimate
 # fftwWisdomFile ns2d_fftw.wisdom
+# CUDA graphs are optional; the recorded benchmarks show little benefit here.
 cudaGraphEnabled false
+# 0 uses the OpenMP runtime default. The measured 256^2 case favoured 4 threads;
+# see README.md for the grid-dependent thread sweep before choosing a value.
 threadCount 0
 overwriteOutput true
 dataDirectory data

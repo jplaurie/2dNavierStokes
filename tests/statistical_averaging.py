@@ -85,6 +85,54 @@ class AveragingTests(unittest.TestCase):
         self.assertIsNone(module.estimate_series([0,1],[1,2])["effective_sample_count_estimate"])
         self.assertIsNone(module.estimate_series(list(range(32)),[1]*32)["effective_sample_count_estimate"])
 
+    def test_scalar_alignment_and_repeated_headers(self):
+        expected = module.average_histories(self.root)
+        path = self.root/"diagnostics.csv"
+        lines = path.read_text().splitlines()
+        path.write_text("\n".join(lines[:-1])+"\n")
+        with self.assertRaisesRegex(ValueError, "different selected frames"):
+            module.scalar_statistics(path,0,4,"trapezoid",expected_selection=expected)
+        output = self.root/"invalid-analysis"
+        process = subprocess.run([sys.executable,str(ROOT/"scripts/time_average.py"),
+            "--input-dir",str(self.root),"--output-dir",str(output)],capture_output=True)
+        self.assertNotEqual(process.returncode,0)
+        self.assertFalse(output.exists())
+        path = self.root/"spectra.csv"
+        original = path.read_text().splitlines()
+        # A concatenated header that swaps quantities must not silently relabel data.
+        header = original[0].replace("energy_spectrum,enstrophy_spectrum", "enstrophy_spectrum,energy_spectrum")
+        path.write_text("\n".join([*original[:4],header,*original[4:]])+"\n")
+        with self.assertRaisesRegex(ValueError,"inconsistent repeated CSV header"):
+            module.average_histories(self.root)
+
+    def test_large_values_and_compensated_cancellation(self):
+        for averaging in ("samples","trapezoid"):
+            for filename in module.QUANTITIES:
+                path = self.root/filename
+                with path.open() as stream:
+                    rows = list(csv.reader(stream))
+                for row in rows[1:]:
+                    row[3] = "1e308"
+                    row[4] = "-1e308"
+                with path.open("w",newline="") as stream:
+                    csv.writer(stream).writerows(rows)
+            result = module.average_histories(self.root,averaging=averaging)
+            self.assertEqual(result["means"],[[1e308,-1e308]*2]*3)
+        total = module.ScaledSum()
+        for value in (1e16,1,-1e16):
+            total.add(value)
+        self.assertAlmostEqual(total.mean(3),1/3)
+        estimate = module.estimate_series(list(range(32)),[0.0,1e308]*16)
+        self.assertEqual(estimate["sample_mean"],5e307)
+        self.assertTrue(math.isfinite(estimate["sample_standard_deviation"]))
+        json.dumps(estimate,allow_nan=False)
+
+    def test_frame_overflow_is_rejected_cleanly(self):
+        path = self.root/"spectra.csv"
+        path.write_text(path.read_text().replace(",10,",","+"9"*400+","))
+        with self.assertRaisesRegex(ValueError,"invalid frame"):
+            module.average_histories(self.root)
+
 
 if __name__=="__main__":
     unittest.main()

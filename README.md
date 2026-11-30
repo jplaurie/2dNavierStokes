@@ -375,7 +375,8 @@ number of completed steps. Only these scheduled samples enter the new
 and `enstrophy_flux_average` columns. Intermediate output events and an
 unscheduled final step do not add samples. Sampling does not write extra fields,
 CSV rows or checkpoints. Each scheduled sample has equal weight; this is a
-fixed-step sample mean. Measurements require an extra nonlinear evaluation and,
+fixed-step sample mean. These cumulative columns include the initial transient;
+there is no online burn-in/reset parameter. Measurements require an extra nonlinear evaluation and,
 on accelerator/distributed runs, a state download/gather, so benchmark the cadence
 for your workload.
 
@@ -387,7 +388,7 @@ unchanged. Sampling uses the same physical normalization as those columns.
 
 Restart metadata version 4 stores full-precision sums, sample count and completed
 step count. A positive sampling interval retains its phase even when a run ends
-between samples. Changing the interval or timestep retains existing sums; the
+between samples. Changing the interval, timestep or physical settings retains existing sums; the
 combined mean then mixes sampling densities. Use a new run for a uniform window,
 or recompute a chosen time window offline. The restored averaging window's start
 time is recorded in `restart_state.txt` as `averagingStartTime`.
@@ -400,7 +401,27 @@ historical averages are left blank; existing columns and values are preserved.
 Older executables cannot read version-4 restart metadata.
 
 For burn-in selection, averages weighted by actual saved times, and scalar
-correlation/error estimates, see the [statistical-analysis guide](scripts/README.md#statistical-averages-and-burn-in).
+correlation/error estimates, run:
+
+```bash
+python3 scripts/time_average.py --input-dir output/my_run \
+  --start-time 10 --end-time 100 --output-dir analysis/my_run_t10_100
+```
+
+The output directory must be new. `averages.dat` contains the selected spectra
+and flux means; `summary.json` contains the actual selected time/frame range,
+scalar means, effective sample-count estimates and batch-means standard errors
+when the record supports them. The default is trapezoidal time weighting;
+`--averaging samples` selects equal snapshot weights.
+
+Offline analysis uses **saved instantaneous CSV rows**, not the extra in-memory
+samples used by the online running averages. Choose an adequate output cadence
+for time-window analysis and uncertainty estimates. All three CSV streams must
+have matching selected frame numbers and times. Short or irregular records
+receive no correlation-based standard error; a passing drift screen does not
+prove stationarity. Quantities retain the solver's spatial-average normalization.
+See the [statistical-analysis guide](scripts/README.md#statistical-averages-and-burn-in)
+for the full interpretation and examples.
 
 ## Output and restart
 

@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <array>
+#include <charconv>
 #include <cmath>
 #include <fstream>
 #include <iomanip>
@@ -278,10 +279,22 @@ RestartState readRestart(const Parameters &parameters, BaseTransform &transform,
                          "the updated "
                          "linear and stochastic integration methods\n";
         }
+        if (savedNx != parameters.nx || savedNy != parameters.ny ||
+            savedAspectRatio != parameters.aspectRatio)
+            throw std::runtime_error(
+                "restart grid or aspect ratio does not match the parameter file");
         if (versionFour) {
-            if (!(input >> key >> state.completedSteps) || key != "completedSteps" ||
+            const auto readCounter = [&](const char *expected, std::uint64_t &value) {
+                std::string token;
+                if (!(input >> key >> token) || key != expected)
+                    return false;
+                const auto result =
+                    std::from_chars(token.data(), token.data() + token.size(), value);
+                return result.ec == std::errc{} && result.ptr == token.data() + token.size();
+            };
+            if (!readCounter("completedSteps", state.completedSteps) ||
                 !(input >> key >> state.averagingStartTime) || key != "averagingStartTime" ||
-                !(input >> key >> state.averages.count) || key != "diagnosticSamples" ||
+                !readCounter("diagnosticSamples", state.averages.count) ||
                 !std::isfinite(state.averagingStartTime) || state.averagingStartTime < 0.0 ||
                 state.averagingStartTime > state.time ||
                 (state.averages.count != 0 && state.averages.count - 1 > state.completedSteps))
@@ -303,10 +316,6 @@ RestartState readRestart(const Parameters &parameters, BaseTransform &transform,
                 std::cout << "warning: legacy checkpoint starts a new diagnostic averaging window; "
                              "use offline averaging to include earlier frames\n";
         }
-        if (savedNx != parameters.nx || savedNy != parameters.ny ||
-            savedAspectRatio != parameters.aspectRatio)
-            throw std::runtime_error(
-                "restart grid or aspect ratio does not match the parameter file");
         state.vorticity = readCheckpoint(parameters, state.frame);
         state.restarting = true;
         if (isRoot)
@@ -326,6 +335,7 @@ RestartState readRestart(const Parameters &parameters, BaseTransform &transform,
                 std::cout << "legacy curframe.dat requests a zero-vorticity start\n";
         } else {
             state.time = legacyTime;
+            state.averagingStartTime = legacyTime;
             state.frame = static_cast<std::uint64_t>(legacyFrame);
             real = readRealField(legacyVorticityPath(parameters, legacyFrame), parameters);
             state.restarting = true;

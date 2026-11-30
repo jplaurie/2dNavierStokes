@@ -112,7 +112,7 @@ def calibrated_steps(backend: str, executable: Path, resolution: int, minimum_wa
         seconds = float(result["seconds"])
         if seconds >= 0.1 or steps >= 1_000_000:
             break
-        steps *= 4
+        steps = min(1_000_000, steps * 4)
     seconds_per_step = seconds / steps
     return (max(minimum_timed_steps,
                 min(1_000_000, math.ceil(target_seconds / seconds_per_step))),
@@ -195,6 +195,10 @@ def main() -> int:
                 args.cpu_threads, args.mpi_ranks]
     if any(value <= 0 for value in positive) or not math.isfinite(args.target_seconds) or args.target_seconds <= 0 or not math.isfinite(args.warmup_seconds) or args.warmup_seconds < 0:
         parser.error("resolutions, counts, and durations must be positive")
+    for name, values in (("backends", args.backends), ("resolutions", args.resolutions),
+                         ("CPU thread counts", args.cpu_thread_counts or [])):
+        if len(values) != len(set(values)):
+            parser.error(f"duplicate {name} would repeat timing trials")
     repo = Path(__file__).resolve().parents[1]
     build = (repo / args.build_dir).resolve() if not args.build_dir.is_absolute() else args.build_dir
     executables: dict[str, Path] = {}

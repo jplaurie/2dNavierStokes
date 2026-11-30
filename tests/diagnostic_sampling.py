@@ -3,6 +3,7 @@
 import argparse
 import csv
 import math
+import shutil
 from pathlib import Path
 import tempfile
 
@@ -47,12 +48,11 @@ def main():
             return folder
         reference = simulate("reference", 23, 1, 0)
         sampled = simulate("sampled", 23, 7, 3)
+        # One shared initial sample suffices for every output/sampling cadence.
+        seeded = simulate("seed", 1, 1, 100)
+        _, count, initial_sums = statistics(seeded)
+        assert count == 1
         def check(folder, interval):
-            # Recover the initial sample from its committed frame-zero metadata
-            # indirectly by evaluating the same initial state in a short run.
-            seeded = simulate(f"seed{interval}", 1, 1, 100)
-            _, count, initial_sums = statistics(seeded)
-            assert count == 1
             for quantity, (name, columns) in enumerate(COLUMNS.items()):
                 dense = history(reference, name)
                 for step, rows in history(folder, name).items():
@@ -120,6 +120,25 @@ def main():
         run(command,legacy,error="overflow completed step count")
         metadata.write_text(original+"unexpected\n")
         run(command,legacy,error="unexpected diagnostic restart data")
+
+        for counter in ("completedSteps", "diagnosticSamples"):
+            altered = original.splitlines()
+            altered = [counter+" -1" if line.startswith(counter+" ") else line for line in altered]
+            metadata.write_text("\n".join(altered)+"\n")
+            run(command,legacy,error="invalid diagnostic restart metadata")
+        metadata.write_text(original)
+        parameters(legacy,nx=20,ny=16,numberOfSteps=1)
+        run(command,legacy,error="restart grid or aspect ratio does not match")
+        # Historical physical-field restarts also establish an explicit window.
+        imported = parameters(root/"physical_legacy",numberOfSteps=1,outputIntervalSteps=1,
+                              diagnosticSampleIntervalSteps=3,timeStep=.001)
+        (imported/"data").mkdir()
+        (imported/"data/curframe.dat").write_text("5.0 2\n")
+        shutil.copyfile(initial,imported/"data/w.000002")
+        run(command,imported)
+        restored=(imported/"data/restart_state.txt").read_text()
+        assert "averagingStartTime 5\n" in restored
+        assert statistics(imported)[:2] == (1,1)
 
     print("Sampling, stochastic trajectories, persistent averages and legacy migration passed")
 

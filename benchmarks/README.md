@@ -95,3 +95,16 @@ and without graph replay. Release validation covered 23 tests across the CPU,
 MPI and CUDA builds; a minimal build without OpenMP/HDF5/MPI/CUDA passed 10 tests.
 Test results validate the exercised cases rather than certifying arbitrary
 production parameters or long-time mixed-precision accuracy.
+
+
+The runner rejects repeated backend, resolution and thread-count selections,
+which would otherwise duplicate trial numbers and bias pooled results. The
+plotter rejects duplicate trials, incomplete trial counts and missing resolutions.
+Calibration probes are capped at one million steps as well as the timed and
+warm-up work. The measured CSVs remain the original, complete campaigns;
+second-pass changes affect input validation, plotting and restart/analysis
+handling rather than the timed integration kernels.
+
+The source snapshot used for the recorded campaigns is preserved in
+[73989941dd9a](https://github.com/jplaurie/2dNavierStokes/commit/73989941dd9ade7bb1719ed6258a577cdd91b3bd).
+Its source files match the per-file SHA-256 hashes in all three metadata files.

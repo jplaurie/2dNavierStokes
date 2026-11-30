@@ -40,22 +40,32 @@ def main() -> None:
 
     # A thread sweep contains distinct configurations, never pooled trials.
     samples = {}
+    seen_trials = set()
     for row in rows:
         backend = row["backend"]
         workers = int(row["cpu_threads"]) if backend == "CPU/OpenMP" else int(row["mpi_ranks"]) if backend == "MPI" else 1
         graph = int(row.get("cuda_graph", 0)) if backend.startswith("CUDA") else 0
         key = (backend, workers, graph)
+        trial = (key, int(row["resolution"]), int(row["trial"]))
+        if trial in seen_trials:
+            parser.error("duplicate benchmark trial; do not pool repeated campaigns")
+        seen_trials.add(trial)
         value = float(row["seconds_per_step"])
         if not value > 0 or not math.isfinite(value):
             parser.error("invalid benchmark time")
         samples.setdefault(key, {}).setdefault(int(row["resolution"]), []).append(value)
+    for key, resolutions in samples.items():
+        if set(resolutions) != set(metadata["resolutions"]):
+            parser.error("benchmark CSV is missing a requested resolution")
+        if any(len(values) != metadata["trials"] for values in resolutions.values()):
+            parser.error("benchmark CSV has an incomplete trial count")
     configurations = sorted(samples, key=lambda key: (ORDER.index(key[0]), key[1], key[2]))
     labels = {}
     colors, markers = {}, {}
     cpu_keys = [key for key in configurations if key[0] == "CPU/OpenMP"]
     for key in configurations:
         backend, workers, graph = key
-        labels[key] = (f"CPU/OpenMP ({workers} threads)" if backend == "CPU/OpenMP" else
+        labels[key] = (f"CPU/OpenMP ({workers} thread{'s' if workers != 1 else ''})" if backend == "CPU/OpenMP" else
                        f"MPI ({workers} ranks)" if backend == "MPI" else
                        "CPU serial (1 core)" if backend == "CPU serial" else backend)
         if graph:
@@ -104,6 +114,8 @@ def main() -> None:
     for extension in ("svg", "png"):
         output = args.output_prefix.with_suffix(f".{extension}")
         figure.savefig(output, dpi=180, bbox_inches="tight")
+        if extension == "svg":
+            output.write_text("\n".join(line.rstrip() for line in output.read_text().splitlines())+"\n")
         print(f"wrote {output}")
 
 

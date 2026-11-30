@@ -141,10 +141,11 @@ endpoints. A single selected frame returns its instantaneous values. Use
 existing plotting notebooks define `MODE='average'`.
 
 Spectra and flux frames must agree in frame number, time and wavenumber grid.
+Selected scalar diagnostic frames/times must match them as well.
 Duplicate/overlapping restart branches, partial frames, changing grids and
 non-finite instantaneous values are rejected. Repeated concatenated CSV headers
-are accepted. Spectral processing streams one frame at a time with memory
-proportional to the number of bins. Scalar histories are retained for correlation
+are accepted only when their instantaneous-column ordering is consistent. Spectral processing streams one frame at a time with memory
+proportional to the number of bins. Scalar histories use compact double arrays for correlation
 analysis; historical running-mean columns are ignored throughout.
 
 Scalar energy, enstrophy and dissipation summaries include the selected mean,
@@ -165,3 +166,10 @@ at the first nonpositive lag pair. The integrated autocorrelation time is
 `g*sampling_interval/2`, and the effective sample count is `samples/g`. The
 `autocorrelation_truncated` flag indicates that the lag cap was reached before
 a nonpositive pair; estimates can then miss slower correlations.
+
+
+Offline statistics use saved instantaneous rows, so unsaved online samples are
+not available for a new burn-in selection. Weighted spectral sums use scaled,
+compensated accumulation to retain signed cancellation and avoid overflowing
+representable means. Scalar spread/correlation calculations operate on scaled
+deviations, allowing very large or very small finite input magnitudes.

@@ -61,6 +61,7 @@ int main() {
                          "timeStep 0.005\n"
                          "numberOfSteps 20\n"
                          "outputIntervalSteps 4\n"
+                         "diagnosticSampleIntervalSteps 3\n"
                          "integrator rk2\n"
                          "forcingEnabled false\n"
                          "forcingProfile singleMode\n"
@@ -81,6 +82,7 @@ int main() {
     require(parameters.timeStep == 0.005, "time step was not parsed");
     require(parameters.numberOfSteps == 20 && parameters.outputIntervalSteps == 4,
             "run length was not parsed");
+    require(parameters.diagnosticSampleIntervalSteps == 3, "sampling interval was not parsed");
     require(parameters.integrator == Integrator::integratingFactorRk2,
             "integrator was not converted to its enum");
     require(parameters.forcingProfile == ForcingProfile::singleMode,
@@ -104,6 +106,9 @@ int main() {
     const auto negativeFile = temporary.path() / "negative.params";
     writeText(negativeFile, "numberOfSteps -1\n");
     requireFailure([&] { (void)readParameters(negativeFile); }, "numberOfSteps cannot be negative");
+
+    writeText(negativeFile, "diagnosticSampleIntervalSteps -1\n");
+    requireFailure([&] { (void)readParameters(negativeFile); }, "cannot be negative");
 
     const auto compressionFile = temporary.path() / "compression.params";
     writeText(compressionFile, "hdf5CompressionLevel 10\n");

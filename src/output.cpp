@@ -132,9 +132,34 @@ void initializeCsv(const std::filesystem::path &path, const std::string &header,
         std::ifstream input(path);
         std::string existingHeader;
         std::getline(input, existingHeader);
-        if (existingHeader != header)
-            throw std::runtime_error("CSV header does not match this solver version: " +
-                                     path.string());
+        if (existingHeader != header) {
+            // Upgrade only the two known pre-statistics schemas. Keep every
+            // old column and mark unavailable historical averages as missing.
+            const std::string suffix = path.filename() == "spectra.csv"
+                                           ? ",energy_spectrum_average,enstrophy_spectrum_average"
+                                       : path.filename() == "fluxes.csv"
+                                           ? ",energy_flux_average,enstrophy_flux_average"
+                                           : "";
+            if (suffix.empty() || existingHeader + suffix != header)
+                throw std::runtime_error("CSV header does not match this solver version: " +
+                                         path.string());
+            const auto temporary = std::filesystem::path(path.string() + ".upgrade.tmp");
+            std::ofstream output(temporary);
+            if (!output)
+                throw std::runtime_error("cannot upgrade CSV: " + path.string());
+            output << header << '\n';
+            std::string line;
+            while (std::getline(input, line))
+                if (!line.empty())
+                    output << line << ",," << '\n';
+            if (!input.eof())
+                throw std::runtime_error("failed while reading CSV: " + path.string());
+            output.close();
+            if (!output)
+                throw std::runtime_error("failed while upgrading CSV: " + path.string());
+            input.close();
+            std::filesystem::rename(temporary, path);
+        }
         return;
     }
     if (!append && std::filesystem::exists(path) && !overwrite)
@@ -217,7 +242,8 @@ RestartState readRestart(const Parameters &parameters, BaseTransform &transform,
         std::string format;
         std::getline(input, format);
         const bool versionOne = format == "ns2d_restart_v1";
-        const bool versionThree = format == "ns2d_restart_v3";
+        const bool versionFour = format == "ns2d_restart_v4";
+        const bool versionThree = format == "ns2d_restart_v3" || versionFour;
         if (!versionOne && format != "ns2d_restart_v2" && !versionThree)
             throw std::runtime_error("unsupported restart format: " + restartPath.string());
         std::size_t savedNx = 0, savedNy = 0;
@@ -251,6 +277,31 @@ RestartState readRestart(const Parameters &parameters, BaseTransform &transform,
             std::cout << "warning: loading an older checkpoint; continuation uses "
                          "the updated "
                          "linear and stochastic integration methods\n";
+        }
+        if (versionFour) {
+            if (!(input >> key >> state.completedSteps) || key != "completedSteps" ||
+                !(input >> key >> state.averagingStartTime) || key != "averagingStartTime" ||
+                !(input >> key >> state.averages.count) || key != "diagnosticSamples" ||
+                !std::isfinite(state.averagingStartTime) || state.averagingStartTime < 0.0 ||
+                state.averagingStartTime > state.time ||
+                (state.averages.count != 0 && state.averages.count - 1 > state.completedSteps))
+                throw std::runtime_error("invalid diagnostic restart metadata");
+            for (auto *values : {&state.averages.energySpectrum, &state.averages.enstrophySpectrum,
+                                 &state.averages.energyFlux, &state.averages.enstrophyFlux}) {
+                if (state.averages.count != 0) {
+                    values->resize(parameters.spectrumBins());
+                    for (double &value : *values)
+                        if (!(input >> value) || !std::isfinite(value))
+                            throw std::runtime_error("invalid diagnostic restart sums");
+                }
+            }
+            if (!(input >> std::ws).eof())
+                throw std::runtime_error("unexpected diagnostic restart data");
+        } else {
+            state.averagingStartTime = state.time;
+            if (isRoot)
+                std::cout << "warning: legacy checkpoint starts a new diagnostic averaging window; "
+                             "use offline averaging to include earlier frames\n";
         }
         if (savedNx != parameters.nx || savedNy != parameters.ny ||
             savedAspectRatio != parameters.aspectRatio)
@@ -331,11 +382,12 @@ void prepareOutputFiles(const Parameters &parameters, bool restarting, std::uint
                   restarting, parameters.overwriteOutput);
     initializeCsv(parameters.outputDirectory / "spectra.csv",
                   "time,frame,wavenumber,energy_spectrum,enstrophy_spectrum,segment_mean_"
-                  "energy_spectrum,segment_mean_enstrophy_spectrum",
+                  "energy_spectrum,segment_mean_enstrophy_spectrum,energy_spectrum_average,"
+                  "enstrophy_spectrum_average",
                   restarting, parameters.overwriteOutput);
     initializeCsv(parameters.outputDirectory / "fluxes.csv",
                   "time,frame,wavenumber,energy_flux,enstrophy_flux,segment_mean_energy_"
-                  "flux,segment_mean_enstrophy_flux",
+                  "flux,segment_mean_enstrophy_flux,energy_flux_average,enstrophy_flux_average",
                   restarting, parameters.overwriteOutput);
     if (parameters.writeModeDiagnostics)
         initializeCsv(parameters.outputDirectory / "modes.csv",
@@ -374,9 +426,12 @@ void writeVorticity(const Parameters &parameters, BaseTransform &transform,
     }
 }
 
-void writeRestart(const Parameters &parameters, double time, std::uint64_t frame,
-                  const SpectralField &vorticity, const std::string &randomEngineState,
+void writeRestart(const Parameters &parameters, const RestartState &state,
+                  const std::string &randomEngineState,
                   const std::string &randomDistributionState) {
+    const auto time = state.time;
+    const auto frame = state.frame;
+    const auto &vorticity = state.vorticity;
     if (!finiteSpectralField(vorticity))
         throw std::runtime_error("refusing to checkpoint non-finite spectral coefficients");
     const auto binaryPath = checkpointPath(parameters, frame);
@@ -415,7 +470,7 @@ void writeRestart(const Parameters &parameters, double time, std::uint64_t frame
     std::ofstream out(temporaryPath, std::ios::trunc);
     if (!out)
         throw std::runtime_error("cannot write restart metadata: " + path.string());
-    out << std::setprecision(17) << "ns2d_restart_v3\n"
+    out << std::setprecision(17) << "ns2d_restart_v4\n"
         << "time " << time << '\n'
         << "frame " << frame << '\n'
         << "nx " << parameters.nx << '\n'
@@ -424,7 +479,21 @@ void writeRestart(const Parameters &parameters, double time, std::uint64_t frame
         << "randomSeed " << parameters.randomSeed << '\n'
         << "randomEngine " << randomEngineState << '\n'
         << "randomDistribution " << randomDistributionState << '\n'
-        << "numericsVersion 3\n";
+        << "numericsVersion 3\n"
+        << "completedSteps " << state.completedSteps << '\n'
+        << "averagingStartTime " << state.averagingStartTime << '\n'
+        << "diagnosticSamples " << state.averages.count << '\n';
+    for (const auto *values : {&state.averages.energySpectrum, &state.averages.enstrophySpectrum,
+                               &state.averages.energyFlux, &state.averages.enstrophyFlux}) {
+        if (values->size() != (state.averages.count ? parameters.spectrumBins() : 0))
+            throw std::runtime_error("invalid diagnostic checkpoint size");
+        for (double value : *values) {
+            if (!std::isfinite(value))
+                throw std::runtime_error("invalid diagnostic checkpoint sum");
+            out << value << ' ';
+        }
+        out << '\n';
+    }
     out.close();
     if (!out)
         throw std::runtime_error("failed while writing restart metadata: " +

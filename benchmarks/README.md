@@ -1,6 +1,6 @@
 # Backend benchmarks
 
-This benchmark times complete ETD4-B timesteps on square grids with 3/2-rule padding. Each step
+This benchmark times complete unforced ETD4-B timesteps on square grids with 3/2-rule padding. Each step
 contains four nonlinear right-hand-side evaluations; each evaluation performs four inverse FFTs,
 one physical-space Jacobian product, and one forward FFT.
 
@@ -29,3 +29,69 @@ Raw trials are stored in `results.csv`; exact machine, compiler, run settings, a
 are in `system.json`. Override durations, resolutions, backends, CPU threads, or MPI ranks through
 `run_benchmarks.py --help`. The runner uses only the Python standard library; plot generation also
 requires Matplotlib.
+
+## Reproducible campaigns
+
+The runner now calibrates both timed work and warm-up duration, rotates backend
+order between trials, checks positive/consistent timings and a finite final-state
+checksum, and records executable SHA-256 hashes, source hashes and the CMake cache.
+Metadata remains `status: incomplete` until all requested trials complete; the
+plotter refuses an incomplete campaign. Calibration targets are estimates, not
+strict wall-clock limits. The warm-up and timed-step counts are capped at one
+million, with the configured minimums retained. A finite checksum is a health
+check, not a backend-accuracy comparison: different calibrated durations advance
+different numbers of steps. Use the regression suite to compare numerical results.
+
+Run the current backend comparison with graph replay enabled on CUDA:
+
+```bash
+python3 benchmarks/run_benchmarks.py --build-dir build/release \
+  --resolutions 64 128 256 512 1024 2048 4096 \
+  --trials 3 --target-seconds 1 --warmup-seconds 1 --cuda-graph --overwrite
+python3 benchmarks/plot_benchmarks.py
+```
+
+The `--cuda-graph` flag affects CUDA executables only. Without it the runner
+measures ordinary CUDA launches. `--fftw-planning estimate|measure|patient`
+selects host FFT planning explicitly; planning remains outside the timed region.
+The default is `estimate`, matching the original benchmark and solver default.
+
+As in the 1D solver, measure thread scaling rather than assuming every core helps:
+
+```bash
+python3 benchmarks/run_benchmarks.py --build-dir build/release \
+  --backends serial cpu --cpu-thread-counts 1 2 4 8 12 \
+  --resolutions 64 128 256 512 1024 2048 \
+  --output benchmarks/thread_results.csv --metadata benchmarks/thread_system.json
+python3 benchmarks/plot_benchmarks.py --input benchmarks/thread_results.csv \
+  --metadata benchmarks/thread_system.json --output-prefix benchmarks/thread_scaling
+```
+
+Thread configurations remain separate series in the plot. Medians and observed
+minimum/maximum trial ranges are displayed; these ranges are not confidence
+intervals. CPU speedups use the independently compiled serial executable.
+
+For a separate graph-disabled comparison, use `--backends cuda cuda_mixed`,
+omit `--cuda-graph`, and choose distinct output/metadata files. Do not pool graph
+modes, thread counts or FFT planning modes into one set of timing trials. A plot
+without a serial baseline has no speedup curves.
+
+The original v0.3 raw CSV and machine metadata are retained under
+[`historical_v0.3/`](historical_v0.3/).
+
+
+## Recorded campaign, 2026-11-30
+
+- `results.csv` / `system.json`: all five backends, 64²–4096², CUDA graphs enabled.
+- `thread_results.csv` / `thread_system.json`: serial CPU plus 1/2/4/8/12 OpenMP
+  threads, 64²–2048². No samples from different thread counts are pooled.
+- `cuda_launch_results.csv` / `cuda_launch_system.json`: FP64 and mixed CUDA,
+  64²–4096², graphs disabled, with all other benchmark settings retained.
+
+All three campaigns use three trials per configuration, a one-second timing
+and warm-up target, at least three measured steps and at least two warm-up steps.
+Both CUDA variants passed backend regression and sampled-statistics tests with
+and without graph replay. Release validation covered 23 tests across the CPU,
+MPI and CUDA builds; a minimal build without OpenMP/HDF5/MPI/CUDA passed 10 tests.
+Test results validate the exercised cases rather than certifying arbitrary
+production parameters or long-time mixed-precision accuracy.

@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import csv
 import json
+import math
 from pathlib import Path
 from statistics import median
 
@@ -32,23 +33,39 @@ def main() -> None:
     if not rows:
         parser.error("the input file has no benchmark rows")
     metadata = json.loads(args.metadata.read_text())
+    if metadata.get("status", "complete") != "complete":
+        parser.error("benchmark campaign is incomplete; inspect metadata and rerun")
+    if len({row.get("fftw_planning", "estimate") for row in rows}) != 1:
+        parser.error("plot one FFTW planning mode at a time")
 
-    samples: dict[str, dict[int, list[float]]] = {}
+    # A thread sweep contains distinct configurations, never pooled trials.
+    samples = {}
     for row in rows:
-        samples.setdefault(row["backend"], {}).setdefault(int(row["resolution"]), []).append(
-            float(row["seconds_per_step"]))
-    labels = {
-        "CPU serial": "CPU serial (1 core)",
-        "CPU/OpenMP": f"CPU/OpenMP ({metadata['cpu_openmp_threads']} threads)",
-        "MPI": f"MPI ({metadata['mpi_ranks']} ranks)",
-        "CUDA FP64": "CUDA FP64",
-        "CUDA mixed": "CUDA mixed (FP64 state, FP32 FFT)",
-    }
+        backend = row["backend"]
+        workers = int(row["cpu_threads"]) if backend == "CPU/OpenMP" else int(row["mpi_ranks"]) if backend == "MPI" else 1
+        graph = int(row.get("cuda_graph", 0)) if backend.startswith("CUDA") else 0
+        key = (backend, workers, graph)
+        value = float(row["seconds_per_step"])
+        if not value > 0 or not math.isfinite(value):
+            parser.error("invalid benchmark time")
+        samples.setdefault(key, {}).setdefault(int(row["resolution"]), []).append(value)
+    configurations = sorted(samples, key=lambda key: (ORDER.index(key[0]), key[1], key[2]))
+    labels = {}
+    colors, markers = {}, {}
+    cpu_keys = [key for key in configurations if key[0] == "CPU/OpenMP"]
+    for key in configurations:
+        backend, workers, graph = key
+        labels[key] = (f"CPU/OpenMP ({workers} threads)" if backend == "CPU/OpenMP" else
+                       f"MPI ({workers} ranks)" if backend == "MPI" else
+                       "CPU serial (1 core)" if backend == "CPU serial" else backend)
+        if graph:
+            labels[key] += " + graph"
+        colors[key] = (plt.get_cmap("viridis")((cpu_keys.index(key)+1)/(len(cpu_keys)+1))
+                       if len(cpu_keys) > 1 and backend == "CPU/OpenMP" else COLORS[backend])
+        markers[key] = MARKERS[backend]
     figure, (timing_axis, speedup_axis) = plt.subplots(1, 2, figsize=(10.8, 4.3))
     medians: dict[str, dict[int, float]] = {}
-    for backend in ORDER:
-        if backend not in samples:
-            continue
+    for backend in configurations:
         resolutions = sorted(samples[backend])
         values = [median(samples[backend][resolution]) for resolution in resolutions]
         medians[backend] = dict(zip(resolutions, values))
@@ -57,21 +74,19 @@ def main() -> None:
         upper = [max(samples[backend][resolution]) - value
                  for resolution, value in zip(resolutions, values)]
         timing_axis.errorbar(resolutions, values, yerr=[lower, upper], label=labels[backend],
-                             color=COLORS[backend], marker=MARKERS[backend], linewidth=2,
+                             color=colors[backend], marker=markers[backend], linewidth=2,
                              capsize=3)
     timing_axis.set(xscale="log", yscale="log", xlabel="Grid resolution, N (for N x N)",
                     ylabel="Time per ETD4 step (s)", title="Complete timestep time")
     timing_axis.grid(True, which="both", alpha=0.25)
     timing_axis.legend(frameon=False, fontsize=8.5)
 
-    baseline = medians.get("CPU serial", {})
-    for backend in ORDER:
-        if backend not in medians:
-            continue
+    baseline = next((values for key, values in medians.items() if key[0] == "CPU serial"), {})
+    for backend in configurations:
         resolutions = sorted(set(baseline) & set(medians[backend]))
         speedups = [baseline[n] / medians[backend][n] for n in resolutions]
-        speedup_axis.plot(resolutions, speedups, label=labels[backend], color=COLORS[backend],
-                          marker=MARKERS[backend], linewidth=2)
+        speedup_axis.plot(resolutions, speedups, label=labels[backend], color=colors[backend],
+                          marker=markers[backend], linewidth=2)
     speedup_axis.axhline(1.0, color="0.45", linewidth=1, linestyle="--")
     speedup_axis.set(xscale="log", yscale="log", xlabel="Grid resolution, N (for N x N)",
                      ylabel="Speedup over one CPU core", title="Backend speedup")

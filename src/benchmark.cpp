@@ -27,9 +27,9 @@ int main(int argc, char **argv) {
     try {
         backendInitialize(argc, argv);
         backendReady = true;
-        if (argc < 3 || argc > 5)
-            throw std::runtime_error(
-                "usage: benchmark <resolution> <measured-steps> [warmup-steps] [threads]");
+        if (argc < 3 || argc > 7)
+            throw std::runtime_error("usage: benchmark <resolution> <measured-steps> "
+                                     "[warmup-steps] [threads] [cuda-graph:0|1] [fftw-planning]");
 
         Parameters parameters;
         parameters.nx = parameters.ny = parseInteger<std::size_t>(argv[1], "resolution");
@@ -38,6 +38,21 @@ int main(int argc, char **argv) {
         const std::uint64_t warmupSteps =
             argc >= 4 ? parseInteger<std::uint64_t>(argv[3], "warmup step count") : 2;
         parameters.threadCount = argc >= 5 ? parseInteger<int>(argv[4], "thread count") : 0;
+        if (argc >= 6) {
+            const int graph = parseInteger<int>(argv[5], "CUDA graph flag");
+            if (graph != 0 && graph != 1)
+                throw std::runtime_error("CUDA graph flag must be 0 or 1");
+            parameters.cudaGraphEnabled = graph != 0;
+        }
+        if (argc >= 7) {
+            const std::string planning = argv[6];
+            if (planning == "measure")
+                parameters.fftwPlanning = FftwPlanning::measure;
+            else if (planning == "patient")
+                parameters.fftwPlanning = FftwPlanning::patient;
+            else if (planning != "estimate")
+                throw std::runtime_error("invalid FFTW planning mode");
+        }
         parameters.integrator = Integrator::etd4;
         parameters.timeStep = 1.0e-4;
         parameters.numberOfSteps = measuredSteps;

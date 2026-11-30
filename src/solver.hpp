@@ -25,7 +25,8 @@ class Solver {
     void validateRunBounds(const RestartState &state) const;
     void restoreRandomState(const RestartState &state);
     void initializeTimeStepping(const SpectralField &vorticity);
-    void writeOutputFrame(const RestartState &state, DiagnosticsAverages &averages);
+    void writeOutputFrame(const RestartState &state, const DiagnosticsSample &sample,
+                          DiagnosticsAverages &segmentAverages);
     void writeState(const RestartState &state);
     SpectralField makeBenchmarkState() const;
 

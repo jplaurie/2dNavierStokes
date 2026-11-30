@@ -7,6 +7,7 @@
 #include <cmath>
 #include <filesystem>
 #include <iostream>
+#include <iomanip>
 #include <limits>
 #include <sstream>
 #include <stdexcept>
@@ -328,8 +329,7 @@ void Solver::writeState(const RestartState &state) {
     std::ostringstream randomState, distributionState;
     randomState << random_;
     distributionState << normal_;
-    writeRestart(parameters_, state.time, state.frame, state.vorticity, randomState.str(),
-                 distributionState.str());
+    writeRestart(parameters_, state, randomState.str(), distributionState.str());
 }
 
 void Solver::validateRunBounds(const RestartState &state) const {
@@ -345,6 +345,10 @@ void Solver::validateRunBounds(const RestartState &state) const {
     if (state.time + parameters_.timeStep <= state.time || parameters_.timeStep < finalTimeSpacing)
         throw std::runtime_error(
             "timeStep is too small to advance simulation time at this magnitude");
+
+    if (state.completedSteps >
+        std::numeric_limits<std::uint64_t>::max() - parameters_.numberOfSteps)
+        throw std::runtime_error("requested run would overflow completed step count");
 
     const std::uint64_t scheduledOutputs =
         parameters_.numberOfSteps / parameters_.outputIntervalSteps +
@@ -400,18 +404,27 @@ RestartState Solver::prepareRun() {
         writeRunRecords(parameters_, backendName(), state.time, state.frame, forcingAmplitude_,
                         forcedModeCount_, energyInjectionCoefficient_,
                         enstrophyInjectionCoefficient_);
-        if (!state.restarting) {
-            beginOutputTransaction(parameters_, state.frame);
-            writeState(state);
-            finishOutputTransaction(parameters_);
-        }
         std::cout << "backend = " << backendName() << "\nnx = " << parameters_.nx
                   << " ny = " << parameters_.ny << " timeStep = " << parameters_.timeStep
                   << " numberOfSteps = " << parameters_.numberOfSteps
                   << " outputIntervalSteps = " << parameters_.outputIntervalSteps
+                  << " diagnosticSampleIntervalSteps = "
+                  << parameters_.diagnosticSampleIntervalSteps
                   << "\nrandom seed = " << parameters_.randomSeed << '\n';
     }
     initializeTimeStepping(state.vorticity);
+    if (parameters_.diagnosticSampleIntervalSteps != 0 && state.averages.count == 0) {
+        backend_->evaluateCurrent(diagnosticNonlinearTerm_);
+        if (backendIsRoot())
+            accumulateDiagnostics(
+                evaluateDiagnostics(parameters_, state.vorticity, diagnosticNonlinearTerm_),
+                state.averages);
+    }
+    if (backendIsRoot() && !state.restarting) {
+        beginOutputTransaction(parameters_, state.frame);
+        writeState(state);
+        finishOutputTransaction(parameters_);
+    }
     if (!backendIsRoot())
         baseTransform_.reset();
     SpectralField{}.swap(state.vorticity);
@@ -452,22 +465,36 @@ double Solver::benchmark(std::uint64_t warmupSteps, std::uint64_t measuredSteps)
     for (std::uint64_t i = 0; i < measuredSteps; ++i)
         step();
     backendBarrier();
-    return std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    const double elapsed =
+        std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    backend_->downloadState(vorticity);
+    if (backendIsRoot()) {
+        requireFinite(vorticity, "benchmark final state");
+        double checksum = 0.0;
+        for (const auto value : vorticity)
+            checksum += std::norm(value);
+        if (!std::isfinite(checksum))
+            throw std::runtime_error("benchmark checksum overflow");
+        std::cout << std::setprecision(17) << "CHECKSUM," << checksum << '\n';
+    }
+    return elapsed;
 }
 
-void Solver::writeOutputFrame(const RestartState &state, DiagnosticsAverages &averages) {
+void Solver::writeOutputFrame(const RestartState &state, const DiagnosticsSample &sample,
+                              DiagnosticsAverages &segmentAverages) {
     beginOutputTransaction(parameters_, state.frame);
-    const double energy = writeDiagnostics(parameters_, state.time, state.frame, state.vorticity,
-                                           diagnosticNonlinearTerm_, averages);
+    accumulateDiagnostics(sample, segmentAverages);
+    appendDiagnostics(parameters_, state.time, state.frame, state.vorticity, sample, state.averages,
+                      segmentAverages);
     writeState(state);
     finishOutputTransaction(parameters_);
-    std::cout << "time = " << state.time << " file = " << state.frame << " Energy = " << energy
-              << '\n';
+    std::cout << "time = " << state.time << " file = " << state.frame
+              << " Energy = " << sample.energy << '\n';
 }
 
 void Solver::run() {
     RestartState state = prepareRun();
-    DiagnosticsAverages averages;
+    DiagnosticsAverages segmentAverages;
     const long double initialTime = state.time;
     const auto start = std::chrono::steady_clock::now();
     for (std::uint64_t stepIndex = 0; stepIndex < parameters_.numberOfSteps; ++stepIndex) {
@@ -479,13 +506,24 @@ void Solver::run() {
             throw std::runtime_error("timeStep cannot advance simulation time");
         step();
         state.time = nextTime;
-        if (stepNumber % parameters_.outputIntervalSteps == 0 ||
-            stepNumber == parameters_.numberOfSteps) {
-            ++state.frame;
+        ++state.completedSteps;
+        const bool outputDue = stepNumber % parameters_.outputIntervalSteps == 0 ||
+                               stepNumber == parameters_.numberOfSteps;
+        const auto interval = parameters_.diagnosticSampleIntervalSteps;
+        const bool sampleDue = interval == 0 ? outputDue : state.completedSteps % interval == 0;
+        if (sampleDue || outputDue) {
             backend_->downloadState(state.vorticity);
             backend_->evaluateCurrent(diagnosticNonlinearTerm_);
-            if (backendIsRoot())
-                writeOutputFrame(state, averages);
+            if (backendIsRoot()) {
+                const auto sample =
+                    evaluateDiagnostics(parameters_, state.vorticity, diagnosticNonlinearTerm_);
+                if (sampleDue)
+                    accumulateDiagnostics(sample, state.averages);
+                if (outputDue) {
+                    ++state.frame;
+                    writeOutputFrame(state, sample, segmentAverages);
+                }
+            }
         }
     }
     if (backendIsRoot()) {

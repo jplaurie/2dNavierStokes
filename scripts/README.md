@@ -116,3 +116,52 @@ ordinary CSV files and continue to use the existing readers.
 
 `ns2d_plotting.py` contains the shared text/HDF5 readers, frame selection,
 velocity reconstruction, plotting style, and animation writer.
+
+## Statistical averages and burn-in
+
+Use instantaneous spectra and fluxes to average across invocations, independently
+of the solver's per-invocation `segment_mean_*` columns:
+
+```bash
+python3 scripts/time_average.py --input-dir output/my_run \
+  --start-time 10 --end-time 100 --output-dir analysis/my_run_t10_100
+```
+
+The output directory must be new. `averages.dat` is a whitespace-delimited table
+with wavenumber, mean energy spectrum, mean enstrophy spectrum, mean energy flux,
+and mean enstrophy flux. `summary.json` records the actual selected endpoints,
+frame count, averaging rule, selection hash and scalar statistics. Signed fluxes
+and all bins are preserved. Inputs are never modified. NumPy is not required.
+
+The default `--averaging trapezoid` integrates over actual saved simulation
+times, including unequal intervals at restart boundaries. Bounds select saved
+frames inclusively; the tool does not extrapolate or interpolate to the requested
+endpoints. A single selected frame returns its instantaneous values. Use
+`--averaging samples` for an equal-weight snapshot mean. This is also how the
+existing plotting notebooks define `MODE='average'`.
+
+Spectra and flux frames must agree in frame number, time and wavenumber grid.
+Duplicate/overlapping restart branches, partial frames, changing grids and
+non-finite instantaneous values are rejected. Repeated concatenated CSV headers
+are accepted. Spectral processing streams one frame at a time with memory
+proportional to the number of bins. Scalar histories are retained for correlation
+analysis; historical running-mean columns are ignored throughout.
+
+Scalar energy, enstrophy and dissipation summaries include the selected mean,
+sample standard deviation, an initial-positive paired autocorrelation estimate,
+an effective sample count and a nonoverlapping batch-means standard error when
+there are at least four batches. Correlation estimates require at least 16
+regularly spaced, nonconstant observations. Short, constant or irregular records
+receive no effective sample count or standard error. The batch error describes
+the **scalar sample mean**, not spectral bins or an irregularly time-weighted
+mean. Early/late drift is a screening diagnostic; `no_drift_detected` does not
+establish stationarity. Correlation estimates are limited to a quarter of the
+record and at most 2,000 lags; use longer records and compare burn-in choices.
+The equal-spacing requirement follows the
+[NIST autocorrelation definition](https://itl.nist.gov/div898/handbook/eda/section3/eda35c.htm).
+
+The reported statistical inefficiency is `g = 1 + 2*sum(rho_lag)`, truncated
+at the first nonpositive lag pair. The integrated autocorrelation time is
+`g*sampling_interval/2`, and the effective sample count is `samples/g`. The
+`autocorrelation_truncated` flag indicates that the lag cap was reached before
+a nonpositive pair; estimates can then miss slower correlations.

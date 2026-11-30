@@ -5,6 +5,7 @@
 #include <cmath>
 #include <fstream>
 #include <iomanip>
+#include <limits>
 #include <stdexcept>
 
 namespace {
@@ -22,21 +23,25 @@ double waveNumber(const Parameters &parameters, std::size_t x, std::size_t y) {
 }
 } // namespace
 
-double writeDiagnostics(const Parameters &parameters, double time, std::uint64_t frame,
-                        const SpectralField &vorticity, const SpectralField &nonlinearTerm,
-                        DiagnosticsAverages &averages) {
+DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const SpectralField &vorticity,
+                                      const SpectralField &nonlinearTerm) {
     const std::size_t bins = parameters.spectrumBins();
-    if (averages.energySpectrum.empty()) {
-        averages.energySpectrum.assign(bins, 0.0);
-        averages.enstrophySpectrum.assign(bins, 0.0);
-        averages.energyFlux.assign(bins, 0.0);
-        averages.enstrophyFlux.assign(bins, 0.0);
-    }
-    std::vector<double> energySpectrum(bins), enstrophySpectrum(bins), energyShell(bins),
-        enstrophyShell(bins);
-    double energy = 0.0, enstrophy = 0.0;
-    double energyViscosity = 0.0, energyDrag = 0.0;
-    double enstrophyViscosity = 0.0, enstrophyDrag = 0.0;
+    DiagnosticsSample sample;
+    auto &energySpectrum = sample.energySpectrum;
+    auto &enstrophySpectrum = sample.enstrophySpectrum;
+    auto &energyFlux = sample.energyFlux;
+    auto &enstrophyFlux = sample.enstrophyFlux;
+    energySpectrum.resize(bins);
+    enstrophySpectrum.resize(bins);
+    energyFlux.resize(bins);
+    enstrophyFlux.resize(bins);
+    std::vector<double> energyShell(bins), enstrophyShell(bins);
+    auto &energy = sample.energy;
+    auto &enstrophy = sample.enstrophy;
+    auto &energyViscosity = sample.energyViscosity;
+    auto &energyDrag = sample.energyDrag;
+    auto &enstrophyViscosity = sample.enstrophyViscosity;
+    auto &enstrophyDrag = sample.enstrophyDrag;
     const double binWidth = std::min(2.0 * nsPi / parameters.lx(), 2.0 * nsPi / parameters.ly());
 
     for (std::size_t y = 0; y < parameters.ny; ++y) {
@@ -78,7 +83,6 @@ double writeDiagnostics(const Parameters &parameters, double time, std::uint64_t
         }
     }
 
-    std::vector<double> energyFlux(bins), enstrophyFlux(bins);
     double cumulativeEnergy = 0.0, cumulativeEnstrophy = 0.0;
     for (std::size_t i = bins; i-- > 0;) {
         cumulativeEnergy += energyShell[i];
@@ -97,14 +101,45 @@ double writeDiagnostics(const Parameters &parameters, double time, std::uint64_t
         !finiteValues(enstrophyFlux))
         throw std::runtime_error(
             "diagnostics became non-finite; reduce the time step or coefficients");
-    ++averages.count;
-    for (std::size_t i = 0; i < bins; ++i) {
-        averages.energySpectrum[i] += energySpectrum[i];
-        averages.enstrophySpectrum[i] += enstrophySpectrum[i];
-        averages.energyFlux[i] += energyFlux[i];
-        averages.enstrophyFlux[i] += enstrophyFlux[i];
-    }
+    return sample;
+}
 
+void accumulateDiagnostics(const DiagnosticsSample &sample, DiagnosticsAverages &averages) {
+    if (averages.count == std::numeric_limits<std::uint64_t>::max())
+        throw std::runtime_error("diagnostic sample count would overflow");
+    for (const auto [values, sums] :
+         {std::pair{&sample.energySpectrum, &averages.energySpectrum},
+          std::pair{&sample.enstrophySpectrum, &averages.enstrophySpectrum},
+          std::pair{&sample.energyFlux, &averages.energyFlux},
+          std::pair{&sample.enstrophyFlux, &averages.enstrophyFlux}}) {
+        if (averages.count == 0)
+            sums->assign(values->size(), 0.0);
+        if (sums->size() != values->size())
+            throw std::runtime_error("invalid diagnostic average size");
+        for (std::size_t i = 0; i < values->size(); ++i) {
+            (*sums)[i] += (*values)[i];
+            if (!std::isfinite((*sums)[i]))
+                throw std::runtime_error("diagnostic average overflow");
+        }
+    }
+    ++averages.count;
+}
+
+void appendDiagnostics(const Parameters &parameters, double time, std::uint64_t frame,
+                       const SpectralField &vorticity, const DiagnosticsSample &sample,
+                       const DiagnosticsAverages &averages,
+                       const DiagnosticsAverages &segmentAverages) {
+    const auto bins = parameters.spectrumBins();
+    const double binWidth = std::min(2.0 * nsPi / parameters.lx(), 2.0 * nsPi / parameters.ly());
+    if (averages.count == 0 || segmentAverages.count == 0)
+        throw std::runtime_error("cannot write diagnostics without samples");
+    const auto &energySpectrum = sample.energySpectrum;
+    const auto &enstrophySpectrum = sample.enstrophySpectrum;
+    const auto &energyFlux = sample.energyFlux;
+    const auto &enstrophyFlux = sample.enstrophyFlux;
+    const auto energy = sample.energy, enstrophy = sample.enstrophy;
+    const auto energyDrag = sample.energyDrag, energyViscosity = sample.energyViscosity;
+    const auto enstrophyDrag = sample.enstrophyDrag, enstrophyViscosity = sample.enstrophyViscosity;
     auto diagnostics = numericOutput(parameters.outputDirectory / "diagnostics.csv",
                                      std::ios::out | std::ios::app);
     diagnostics << time << ',' << frame << ',' << energy << ',' << enstrophy << ',' << energyDrag
@@ -121,11 +156,16 @@ double writeDiagnostics(const Parameters &parameters, double time, std::uint64_t
         const double shellWavenumber = static_cast<double>(i) * binWidth;
         spectra << time << ',' << frame << ',' << shellWavenumber << ',' << energySpectrum[i] << ','
                 << enstrophySpectrum[i] << ','
-                << averages.energySpectrum[i] / static_cast<double>(averages.count) << ','
+                << segmentAverages.energySpectrum[i] / static_cast<double>(segmentAverages.count)
+                << ','
+                << segmentAverages.enstrophySpectrum[i] / static_cast<double>(segmentAverages.count)
+                << ',' << averages.energySpectrum[i] / static_cast<double>(averages.count) << ','
                 << averages.enstrophySpectrum[i] / static_cast<double>(averages.count) << '\n';
         fluxes << time << ',' << frame << ',' << shellWavenumber << ',' << energyFlux[i] << ','
                << enstrophyFlux[i] << ','
-               << averages.energyFlux[i] / static_cast<double>(averages.count) << ','
+               << segmentAverages.energyFlux[i] / static_cast<double>(segmentAverages.count) << ','
+               << segmentAverages.enstrophyFlux[i] / static_cast<double>(segmentAverages.count)
+               << ',' << averages.energyFlux[i] / static_cast<double>(averages.count) << ','
                << averages.enstrophyFlux[i] / static_cast<double>(averages.count) << '\n';
     }
     spectra.close();
@@ -150,7 +190,6 @@ double writeDiagnostics(const Parameters &parameters, double time, std::uint64_t
         if (!modes)
             throw std::runtime_error("failed while writing modes.csv");
     }
-    return energy;
 }
 
 void writeForcingFiles(const Parameters &parameters, const std::vector<double> &amplitude,

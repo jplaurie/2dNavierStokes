@@ -7,22 +7,27 @@
 #include <string>
 #include <vector>
 
-struct RestartState {
-    double time = 0.0;
-    std::uint64_t frame = 0;
-    std::uint64_t randomSeed = 0;
-    SpectralField vorticity;
-    std::string randomEngineState;
-    std::string randomDistributionState;
-    bool restarting = false;
+struct DiagnosticsAverages {
+    std::vector<double> energySpectrum, enstrophySpectrum, energyFlux, enstrophyFlux;
+    std::uint64_t count = 0;
 };
 
-struct DiagnosticsAverages {
-    std::vector<double> energySpectrum;
-    std::vector<double> enstrophySpectrum;
-    std::vector<double> energyFlux;
-    std::vector<double> enstrophyFlux;
-    std::size_t count = 0;
+struct DiagnosticsSample {
+    double energy = 0.0, enstrophy = 0.0;
+    double energyViscosity = 0.0, energyDrag = 0.0;
+    double enstrophyViscosity = 0.0, enstrophyDrag = 0.0;
+    std::vector<double> energySpectrum, enstrophySpectrum, energyFlux, enstrophyFlux;
+};
+
+struct RestartState {
+    double time = 0.0;
+    std::uint64_t frame = 0, completedSteps = 0;
+    std::uint64_t randomSeed = 0;
+    double averagingStartTime = 0.0;
+    DiagnosticsAverages averages;
+    SpectralField vorticity;
+    std::string randomEngineState, randomDistributionState;
+    bool restarting = false;
 };
 
 // The metadata rename commits a frame. The journal permits rollback of CSV
@@ -39,12 +44,15 @@ RestartState readRestart(const Parameters &parameters, BaseTransform &transform,
 void prepareOutputFiles(const Parameters &parameters, bool restarting, std::uint64_t restartFrame);
 void writeVorticity(const Parameters &parameters, BaseTransform &transform,
                     const SpectralField &vorticity, double time, std::uint64_t frame);
-double writeDiagnostics(const Parameters &parameters, double time, std::uint64_t frame,
-                        const SpectralField &vorticity, const SpectralField &nonlinearTerm,
-                        DiagnosticsAverages &averages);
-void writeRestart(const Parameters &parameters, double time, std::uint64_t frame,
-                  const SpectralField &vorticity, const std::string &randomEngineState,
-                  const std::string &randomDistributionState);
+DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const SpectralField &vorticity,
+                                      const SpectralField &nonlinearTerm);
+void accumulateDiagnostics(const DiagnosticsSample &sample, DiagnosticsAverages &averages);
+void appendDiagnostics(const Parameters &parameters, double time, std::uint64_t frame,
+                       const SpectralField &vorticity, const DiagnosticsSample &sample,
+                       const DiagnosticsAverages &averages,
+                       const DiagnosticsAverages &segmentAverages);
+void writeRestart(const Parameters &parameters, const RestartState &state,
+                  const std::string &randomEngineState, const std::string &randomDistributionState);
 void writeForcingFiles(const Parameters &parameters, const std::vector<double> &amplitude,
                        std::size_t forcedModes, double energyInjectionCoefficient,
                        double enstrophyInjectionCoefficient);

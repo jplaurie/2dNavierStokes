@@ -5,6 +5,8 @@ aspectRatio 1.0
 timeStep 1.e-4
 numberOfSteps 9999999999
 outputIntervalSteps 1000
+# Zero samples at field-output events; positive values sample independently.
+diagnosticSampleIntervalSteps 0
 
 integrator etd4
 betaPlane false

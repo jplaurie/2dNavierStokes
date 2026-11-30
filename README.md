@@ -204,46 +204,59 @@ GitHub Actions workflow.
 
 ## Performance benchmark
 
-The benchmark below measures complete ETD4-B timesteps on square grids. Each timestep contains
-four nonlinear evaluations; each one uses four inverse transforms and one forward transform on a
-3/2-padded grid. Lower time is better. Points are medians of three calibrated trials and error bars
-span the observed minimum and maximum. The speedup panel uses the serial CPU result as its 1.0
-baseline; the timing panel shows the unnormalized timestep times.
+The refreshed measurements below were made on 2026-11-30 on an AMD Ryzen 9
+9900X and NVIDIA GeForce RTX 5070. They time complete **unforced ETD4-B
+steps**, with 3/2-rule padding, one serial CPU core, 12 OpenMP threads,
+12 single-threaded MPI ranks, or one GPU. CUDA graph replay is enabled in
+this comparison; host FFT planning uses `estimate`.
 
-![CPU, MPI, and CUDA backend scaling](benchmarks/backend_scaling.svg)
+![Current backend timestep time and speedup](benchmarks/backend_scaling.svg)
 
-These results were measured on an AMD Ryzen 9 9900X and NVIDIA GeForce RTX 5070 using one serial
-CPU core, 12 OpenMP threads, 12 single-threaded MPI ranks, or one GPU:
+Median time per timestep in **milliseconds**, from three calibrated trials:
 
-| Grid | CPU serial | CPU/OpenMP | MPI | CUDA FP64 | CUDA mixed |
+| Grid | CPU serial | OpenMP (12 threads) | MPI (12 ranks) | CUDA FP64 + graph | CUDA mixed + graph |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 512 x 512 | 28.23 ms | 24.16 ms | 37.51 ms | 8.093 ms | 1.075 ms |
-| 1,024 x 1,024 | 152.4 ms | 128.3 ms | 180.5 ms | 31.15 ms | 5.248 ms |
-| 2,048 x 2,048 | 762.8 ms | 640.5 ms | 904.5 ms | 137.3 ms | 25.53 ms |
-| 4,096 x 4,096 | 4.389 s | 3.630 s | 5.251 s | 597.4 ms | 146.0 ms |
+| 512 × 512 | 27.630 | 22.796 | 11.446 | 3.857 | 0.508 |
+| 1,024 × 1,024 | 153.663 | 123.692 | 72.398 | 15.065 | 2.594 |
+| 2,048 × 2,048 | 736.113 | 611.193 | 486.881 | 67.618 | 12.654 |
+| 4,096 × 4,096 | 4,254.400 | 3,521.271 | 3,408.108 | 286.683 | 72.049 |
 
-At 4,096 x 4,096, OpenMP, FP64 CUDA, and mixed CUDA are respectively 1.21x, 7.35x, and 30.1x
-faster than one CPU core. For the practical comparison with the best CPU configuration, mixed
-CUDA is 24.9x faster than CPU/OpenMP and 4.1x faster than FP64 CUDA. MPI reaches 0.84x the serial
-CPU performance on this single socket because the distributed transforms add communication without
-providing more hardware resources. These v0.3 measurements predate the distributed-state MPI and
-optional CUDA-graph changes in v0.4, so rerun the included benchmark before quoting current MPI or
-graph-enabled results. All measurements are machine- and implementation-specific.
+Each trial targets one second of timed work and one second of warm-up, with
+at least three measured and two warm-up steps. The largest CPU cases therefore
+run longer. Planning, initialization, warm-up, final-state download/checksum,
+diagnostics and file output are outside the timed interval; synchronization
+is included at both boundaries. Error bars show the observed minimum/maximum,
+not confidence intervals. Results depend on the machine and build.
 
-The timed region starts after process/runtime startup, FFT planning, allocation, coefficient and
-state upload, and two warm-up steps. It includes synchronization at both boundaries but excludes
-diagnostics, file output, and final GPU download. This isolates sustained timestep throughput; it
-does not claim that launching a very short GPU job is equally cheap. Raw trials, exact system
-metadata, the runner, and the plotting script are in [`benchmarks/`](benchmarks/).
+The CPU thread sweep below measures each configuration separately. Twelve
+threads are a comparison point, not a claim about the best CPU setting:
 
-The mixed backend keeps the spectral state, ETD stages and coefficients, forcing, and stochastic
-increments in FP64. Only the padded derivative transforms and physical-space Jacobian product use
-FP32. The backend supports the same grid geometries, integrators, forcing profiles, output, and
-restart path as full CUDA. Across all integrators and forcing modes plus a 64-step rectangular
-ETD4 case, its largest observed absolute coefficient difference from the CPU FP64 reference was
-2.14e-9. Because turbulent trajectories are chaotic, mixed and full-FP64 runs should not be
-expected to remain trajectory-identical indefinitely; use `navier_stokes_cuda` when full-double
-nonlinear evaluation or the tightest reproducibility is required.
+![CPU thread scaling](benchmarks/thread_scaling.svg)
+
+| Grid | Fastest tested OpenMP thread count | Time per step (ms) |
+| ---: | ---: | ---: |
+| 64 × 64 | 1 | 0.431 |
+| 128 × 128 | 1 | 1.692 |
+| 256 × 256 | 4 | 4.551 |
+| 512 × 512 | 8 | 21.220 |
+| 1,024 × 1,024 | 4 | 114.162 |
+| 2,048 × 2,048 | 12 | 604.995 |
+
+Use `threadCount` to choose a measured setting; automatic thread selection
+has not been changed. The mixed CUDA path retains state and integration in
+FP64 and uses FP32 for padded FFT fields and the physical Jacobian product.
+Its accuracy remains workload dependent.
+
+Separate ordinary-launch CUDA trials are retained alongside graph-enabled
+results. At 2048² the measured graph speedup over ordinary launches is
+0.98× for FP64 and 1.00× for mixed precision. Graph replay makes only a small
+difference in these campaigns. These compare separate campaign medians; examine
+the raw trial ranges before interpreting small differences.
+
+Raw measurements, executable/source hashes, CMake configuration, reproduction
+commands and the original v0.3 results are in the [benchmark guide](benchmarks/README.md).
+The historical timings are preserved as a record of their original build;
+comparisons across dates are not controlled measurements of an individual optimization.
 
 ## Quick start
 
@@ -307,6 +320,7 @@ launched.
 | `aspectRatio` | Positive `Lx / (2*pi)` domain aspect ratio. |
 | `timeStep` | Positive fixed time step. |
 | `numberOfSteps` | Additional steps to perform in this invocation. |
+| `diagnosticSampleIntervalSteps` | Independent averaging cadence; `0` samples output events |
 | `outputIntervalSteps` | Save every this many steps; the final step is always saved. |
 | `integrator` | One of `etd2`, `etd3`, `etd4`, or `rk2`. |
 | `betaPlane`, `beta` | Enable and set the beta-plane coefficient. |
@@ -344,6 +358,49 @@ broadcasts imported wisdom and gathers updated wisdom before rank zero saves it.
 positive `targetEnergyInjectionRate` normalizes their amplitude. `singleMode`
 is deterministic forcing at the `(m, +m)` and `(m, -m)` modes, where `m` is
 `forcingWavenumber`; it does not accept `targetEnergyInjectionRate`.
+
+## Diagnostic sampling and running averages
+
+As in the 1D Schrödinger–Helmholtz solver, diagnostic sampling can be more
+frequent than field output:
+
+```text
+outputIntervalSteps 1000
+diagnosticSampleIntervalSteps 100
+```
+
+A positive sampling interval samples the initial state and every configured
+number of completed steps. Only these scheduled samples enter the new
+`energy_spectrum_average`, `enstrophy_spectrum_average`, `energy_flux_average`
+and `enstrophy_flux_average` columns. Intermediate output events and an
+unscheduled final step do not add samples. Sampling does not write extra fields,
+CSV rows or checkpoints. Each scheduled sample has equal weight; this is a
+fixed-step sample mean. Measurements require an extra nonlinear evaluation and,
+on accelerator/distributed runs, a state download/gather, so benchmark the cadence
+for your workload.
+
+The default interval `0` samples output events, preserving the former sampling
+frequency. Its new running averages now continue across restarts. Existing
+`segment_mean_*` columns retain their original meaning: equal-weight averages
+of output events within the current invocation. Instantaneous columns are
+unchanged. Sampling uses the same physical normalization as those columns.
+
+Restart metadata version 4 stores full-precision sums, sample count and completed
+step count. A positive sampling interval retains its phase even when a run ends
+between samples. Changing the interval or timestep retains existing sums; the
+combined mean then mixes sampling densities. Use a new run for a uniform window,
+or recompute a chosen time window offline. The restored averaging window's start
+time is recorded in `restart_state.txt` as `averagingStartTime`.
+
+Versions 1–3 remain readable. They start a new averaging window at the restart
+point because their sums and step counter were not saved; earlier observations
+remain available for offline analysis. Existing spectra/flux CSVs are upgraded
+atomically, with bounded memory, by appending the new columns. Unavailable
+historical averages are left blank; existing columns and values are preserved.
+Older executables cannot read version-4 restart metadata.
+
+For burn-in selection, averages weighted by actual saved times, and scalar
+correlation/error estimates, see the [statistical-analysis guide](scripts/README.md#statistical-averages-and-burn-in).
 
 ## Output and restart
 

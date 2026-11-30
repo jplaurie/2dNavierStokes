@@ -216,6 +216,14 @@ if(BUILD_TESTING)
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/regression.py ${check}
         --cpu $<TARGET_FILE:navier_stokes_cpu>)
     endforeach()
+    foreach(solver IN ITEMS navier_stokes_cpu navier_stokes_cpu_serial)
+      add_test(NAME diagnostic_sampling_${solver} COMMAND ${Python3_EXECUTABLE}
+        ${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostic_sampling.py --cpu $<TARGET_FILE:${solver}>)
+    endforeach()
+    add_test(NAME statistical_averaging COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/statistical_averaging.py)
+    add_test(NAME benchmark_tooling COMMAND ${Python3_EXECUTABLE}
+      ${CMAKE_CURRENT_SOURCE_DIR}/tests/benchmark_tooling.py)
     if(TARGET ns2d_hdf5_export)
       add_test(NAME hdf5_output COMMAND ${Python3_EXECUTABLE}
         ${CMAKE_CURRENT_SOURCE_DIR}/tests/hdf5_output.py
@@ -265,6 +273,22 @@ if(BUILD_TESTING)
             --cpu $<TARGET_FILE:navier_stokes_cpu>
             --candidate $<TARGET_FILE:navier_stokes_${backend}> ${launcher})
           set_tests_properties(regression_${backend} PROPERTIES LABELS "backend" TIMEOUT 300)
+          set(sample_launcher)
+          if(backend STREQUAL "mpi")
+            list(APPEND sample_launcher ${MPIEXEC_EXECUTABLE} ${MPIEXEC_NUMPROC_FLAG} 2 ${MPIEXEC_PREFLAGS})
+          endif()
+          add_test(NAME diagnostic_sampling_${backend} COMMAND ${Python3_EXECUTABLE}
+            ${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostic_sampling.py
+            --cpu $<TARGET_FILE:navier_stokes_cpu>
+            --candidate ${sample_launcher} $<TARGET_FILE:navier_stokes_${backend}>)
+          set_tests_properties(diagnostic_sampling_${backend} PROPERTIES LABELS "backend" TIMEOUT 300)
+          if(backend MATCHES "^cuda")
+            add_test(NAME diagnostic_sampling_${backend}_graph COMMAND ${Python3_EXECUTABLE}
+              ${CMAKE_CURRENT_SOURCE_DIR}/tests/diagnostic_sampling.py --cuda-graph
+              --cpu $<TARGET_FILE:navier_stokes_cpu>
+              --candidate $<TARGET_FILE:navier_stokes_${backend}>)
+            set_tests_properties(diagnostic_sampling_${backend}_graph PROPERTIES LABELS "backend" TIMEOUT 300)
+          endif()
         endif()
       endforeach()
     endif()

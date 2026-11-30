@@ -17,6 +17,8 @@ struct Parameters {
     double timeStep = 1.0e-4;
     std::uint64_t numberOfSteps = 9'999'999'999ULL;
     std::uint64_t outputIntervalSteps = 100;
+    // Zero samples at output events; positive values sample independently.
+    std::uint64_t diagnosticSampleIntervalSteps = 0;
 
     Integrator integrator = Integrator::etd4;
     bool betaPlane = false;

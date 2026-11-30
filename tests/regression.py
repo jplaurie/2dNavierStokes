@@ -279,7 +279,7 @@ def output(root, cpu):
 
     # Old checkpoint states remain readable, with an explicit numerical-version notice.
     metadata = fresh / "data/restart_state.txt"
-    metadata.write_text(metadata.read_text().replace("ns2d_restart_v3", "ns2d_restart_v2")
+    metadata.write_text(metadata.read_text().split("completedSteps ")[0].replace("ns2d_restart_v4", "ns2d_restart_v2")
                         .replace("numericsVersion 3\n", ""))
     require("loading an older checkpoint" in run(cpu, fresh).stdout, "Missing migration notice")
     print("Output recovery, collision safety, mode availability and parameter histories passed")

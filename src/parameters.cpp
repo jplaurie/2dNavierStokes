@@ -134,6 +134,8 @@ void applyParameter(const ParameterSetting &setting, Parameters &parameters) {
         readNumber(parameters.timeStep);
     else if (key == "numberOfSteps")
         readNumber(parameters.numberOfSteps);
+    else if (key == "diagnosticSampleIntervalSteps")
+        readNumber(parameters.diagnosticSampleIntervalSteps);
     else if (key == "outputIntervalSteps")
         readNumber(parameters.outputIntervalSteps);
     else if (key == "integrator")
@@ -368,6 +370,7 @@ void writeParameterRecord(const Parameters &parameters, const std::string &backe
     write("timeStep", parameters.timeStep);
     write("numberOfSteps", parameters.numberOfSteps);
     write("outputIntervalSteps", parameters.outputIntervalSteps);
+    write("diagnosticSampleIntervalSteps", parameters.diagnosticSampleIntervalSteps);
     write("integrator", integratorName(parameters.integrator));
     write("betaPlane", parameters.betaPlane);
     write("beta", parameters.beta);

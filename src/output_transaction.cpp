@@ -33,7 +33,7 @@ std::optional<std::uint64_t> committedFrame(const Parameters &parameters) {
     std::uint64_t frame;
     if (!(in >> format) ||
         (format != "ns2d_restart_v1" && format != "ns2d_restart_v2" &&
-         format != "ns2d_restart_v3") ||
+         format != "ns2d_restart_v3" && format != "ns2d_restart_v4") ||
         !(in >> key >> time) || key != "time" || !(in >> key >> frame) || key != "frame")
         throw std::runtime_error("cannot recover output with malformed restart metadata");
     return frame;

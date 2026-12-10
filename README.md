@@ -190,6 +190,23 @@ the CUDA executables when no CUDA compiler is found. Useful options are:
 -DNS2D_BACKEND_TESTS=ON
 ```
 
+For a local GPU build with CMake 3.24 or newer, set the architecture to
+`native`. Make the intended GPUs visible while configuring and building.
+The setting applies to both CUDA precisions.
+
+```bash
+cmake -S . -B build/cuda-native -DCMAKE_BUILD_TYPE=Release \
+  -DNS2D_CUDA_ARCHITECTURES=native
+cmake --build build/cuda-native --parallel --target navier_stokes_cuda navier_stokes_cuda_mixed
+```
+
+For a binary shared across machines, pass a quoted list of the target compute
+capabilities. For example, `'-DNS2D_CUDA_ARCHITECTURES=86;120'` targets GPUs
+with compute capabilities 8.6 and 12.0 using a toolkit that supports both.
+Explicit targets also work on build hosts without a GPU. Leaving the option
+empty uses CMake's CUDA architecture setting, which defaults to the compiler's
+choice for NVCC. [CMake CUDA architectures](https://cmake.org/cmake/help/latest/prop_tgt/CUDA_ARCHITECTURES.html)
+
 The standard suite covers numerical kernels, parameter handling, output, and
 restart recovery. With HDF5 enabled it also tests interrupted writes using a
 dedicated fault-injection executable. Recovery and successful writes exercise

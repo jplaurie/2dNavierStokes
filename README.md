@@ -202,6 +202,16 @@ standard suite checks numerical kernels, outputs, restart recovery, and
 parameter handling. Its HDF5 write-failure check uses a separate test executable
 to avoid HDF5 1.10's exit-time cleanup crash under persistent I/O errors; snapshot
 recovery and successful writes use the production executable.
+To check both CUDA precisions on a GPU workstation, enable the backend tests
+and select the CUDA test names. These cover nonlinear convolution, comparison
+with the CPU solver, and diagnostic sampling with and without graph replay.
+
+```bash
+cmake -S . -B build/cuda -DCMAKE_BUILD_TYPE=Release -DNS2D_CUDA=ON -DNS2D_BACKEND_TESTS=ON
+cmake --build build/cuda -j
+ctest --test-dir build/cuda -R cuda --no-tests=error --output-on-failure
+```
+
 Convenience targets are `make cpu`,
 `make cpu-serial`, `make mpi`, `make cuda`, `make cuda-mixed`,
 `make hdf5-export`, `make benchmark-backends`, and `make test`; set `BUILD_DIR`
@@ -386,11 +396,14 @@ there is no online burn-in/reset parameter. Measurements require an extra nonlin
 on accelerator/distributed runs, a state download/gather, so benchmark the cadence
 for your workload.
 
-The default interval `0` samples output events, preserving the former sampling
-frequency. Its new running averages now continue across restarts. Existing
-`segment_mean_*` columns retain their original meaning: equal-weight averages
-of output events within the current invocation. Instantaneous columns are
-unchanged. Sampling uses the same physical normalization as those columns.
+With the default interval of `0`, each output event contributes one sample.
+The two sets of mean columns use the following accumulators. Both store
+per-shell sums and a count in a `DiagnosticSums` object.
+
+| CSV columns in `spectra.csv` and `fluxes.csv` | C++ accumulator | Samples included |
+| --- | --- | --- |
+| `*_average` | `RestartState::sampledSums` | Scheduled diagnostic samples across all invocations of the run. |
+| `segment_mean_*` | `segmentOutputSums` in `Solver::run` | Output events in the current invocation, including its final step. |
 
 Restart metadata version 4 stores full-precision sums, sample count and completed
 step count. A positive sampling interval retains its phase even when a run ends
@@ -398,13 +411,6 @@ between samples. Changing the interval, timestep or physical settings retains ex
 combined mean then mixes sampling densities. Use a new run for a uniform window,
 or recompute a chosen time window offline. The restored averaging window's start
 time is recorded in `restart_state.txt` as `averagingStartTime`.
-
-Versions 1–3 remain readable. They start a new averaging window at the restart
-point because their sums and step counter were not saved; earlier observations
-remain available for offline analysis. Existing spectra/flux CSVs are upgraded
-atomically, with bounded memory, by appending the new columns. Unavailable
-historical averages are left blank; existing columns and values are preserved.
-Older executables cannot read version-4 restart metadata.
 
 For burn-in selection, averages weighted by actual saved times, and scalar
 correlation/error estimates, run:
@@ -433,7 +439,8 @@ for the full interpretation and examples.
 
 Each fresh run saves frame zero, then saves at the requested cadence and at the
 final step. The initial frame has no diagnostics row because diagnostics are
-computed after an integration step.
+written after an integration step. With a positive sampling interval, frame zero
+contributes to the running mean.
 
 CSV energy, enstrophy, dissipation rates, spectra, and fluxes use spatial-average
 normalization. Multiply by `Lx * Ly` to obtain domain integrals. The diagnostics
@@ -444,7 +451,7 @@ notebook does this when `INTEGRATE_OVER_AREA=True`.
 | `dataDirectory/vorticity_NNNNNNNN.dat` | Whitespace-delimited physical vorticity matrix (`ny` rows by `nx` columns). |
 | `dataDirectory/vorticity_NNNNNNNN.h5` | Optional physical `[ny,nx]` double dataset with grid/time metadata. |
 | `dataDirectory/checkpoint_NNNNNNNN.bin` | Binary normalized spectral state for exact restart on compatible machines. |
-| `dataDirectory/restart_state.txt` | Latest committed time, frame, grid identity, and random-generator state. |
+| `dataDirectory/restart_state.txt` | Committed time and frame, grid identity, random-generator state, completed steps, and diagnostic sums and count. |
 | `outputDirectory/diagnostics.csv` | Time, frame, energy, enstrophy, and damping rates. |
 | `outputDirectory/spectra.csv` | Energy and enstrophy spectra by radial shell. |
 | `outputDirectory/fluxes.csv` | Energy and enstrophy fluxes by radial shell. |
@@ -473,6 +480,14 @@ appended, and frame numbering continues. Matching `nx`, `ny`, and
 `aspectRatio` are required; other physical settings can be changed between
 invocations. A split stochastic run reproduces an uninterrupted run on the
 same backend, hardware, FFT library, compiler, and thread/rank configuration.
+
+Resuming requires version-4 restart metadata, an `NS2DCP2` spectral checkpoint,
+and current headers in the diagnostic CSVs being appended. The solver rejects
+metadata versions 1–3, `NS2DCP1` checkpoints, and legacy `curframe.dat` restarts.
+It also rejects obsolete spectra and flux headers. To continue an archived run
+in one of these formats, use the solver version that wrote it. To start a new
+trajectory from a saved physical field, set `initialConditionFile` and choose
+fresh data and output directories.
 
 Output frames are journaled and committed atomically. On the next run, an
 interrupted frame is rolled back automatically. For a new simulation, use new
@@ -543,6 +558,12 @@ Each backend owns its simulation state and time-integration workspace after
 initialization. CPU uses the shared host stepper, MPI retains distributed slabs,
 and CUDA keeps the complete timestep device-resident. `Solver` handles shared
 forcing, output, restart, and run orchestration.
+`Solver::prepareStochasticNoise` computes the weights for forced modes and
+pairs the conjugate modes for compact noise storage. The linear operator and
+stochastic noise scale are needed only during setup. In the CUDA backend,
+`stageA_`, `stageB_`, and `stageC_` hold intermediate states, while `n1_`
+through `n4_` hold stage derivatives. Each integrator allocates the stages it uses.
+
 Named spectral components describe the four physical fields used to evaluate
 the Jacobian consistently on CPU, MPI, and CUDA. All executables otherwise use
 the same parameter, forcing, integration, diagnostic, and restart paths.

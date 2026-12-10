@@ -51,18 +51,26 @@ set(NS2D_COMMON_SOURCES
     src/output_transaction.cpp
     src/solver.cpp)
 
-add_library(ns2d_common ${NS2D_COMMON_SOURCES})
-target_include_directories(ns2d_common PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${FFTW_INCLUDE_DIR})
-target_link_libraries(ns2d_common PUBLIC ${FFTW_LIBRARY})
-target_compile_features(ns2d_common PUBLIC cxx_std_20)
-target_compile_definitions(ns2d_common PUBLIC
-  NS2D_VERSION="${PROJECT_VERSION}" NS2D_GIT_COMMIT="${NS2D_GIT_COMMIT}"
-  NS2D_GIT_DIRTY="${NS2D_GIT_DIRTY}")
-if(NS2D_HDF5 AND HDF5_FOUND)
-  target_include_directories(ns2d_common PUBLIC ${HDF5_INCLUDE_DIRS})
-  target_link_libraries(ns2d_common PUBLIC ${HDF5_LIBRARIES})
-  target_compile_definitions(ns2d_common PUBLIC NS2D_HAVE_HDF5=1)
-elseif(NS2D_HDF5)
+function(add_common_library target)
+  add_library(${target} ${NS2D_COMMON_SOURCES})
+  target_include_directories(${target} PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${FFTW_INCLUDE_DIR})
+  target_link_libraries(${target} PUBLIC ${FFTW_LIBRARY})
+  target_compile_features(${target} PUBLIC cxx_std_20)
+  target_compile_definitions(${target} PUBLIC
+    NS2D_VERSION="${PROJECT_VERSION}" NS2D_GIT_COMMIT="${NS2D_GIT_COMMIT}"
+    NS2D_GIT_DIRTY="${NS2D_GIT_DIRTY}")
+  if(NS2D_HDF5 AND HDF5_FOUND)
+    target_include_directories(${target} PUBLIC ${HDF5_INCLUDE_DIRS})
+    target_link_libraries(${target} PUBLIC ${HDF5_LIBRARIES})
+    target_compile_definitions(${target} PUBLIC NS2D_HAVE_HDF5=1)
+  endif()
+  if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
+    target_compile_options(${target} PRIVATE -Wall -Wextra -Wpedantic)
+  endif()
+endfunction()
+
+add_common_library(ns2d_common)
+if(NS2D_HDF5 AND NOT HDF5_FOUND)
   message(WARNING "HDF5 not found; HDF5 field output and exporter will not be available")
 endif()
 
@@ -75,26 +83,8 @@ endif()
 
 set(NS2D_SERIAL_COMMON ns2d_common)
 if(NS2D_OPENMP AND OpenMP_CXX_FOUND)
-  add_library(ns2d_common_serial ${NS2D_COMMON_SOURCES})
-  target_include_directories(ns2d_common_serial
-    PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src ${FFTW_INCLUDE_DIR})
-  target_link_libraries(ns2d_common_serial PUBLIC ${FFTW_LIBRARY})
-  target_compile_features(ns2d_common_serial PUBLIC cxx_std_20)
-  target_compile_definitions(ns2d_common_serial PUBLIC
-    NS2D_VERSION="${PROJECT_VERSION}" NS2D_GIT_COMMIT="${NS2D_GIT_COMMIT}"
-    NS2D_GIT_DIRTY="${NS2D_GIT_DIRTY}")
-  if(NS2D_HDF5 AND HDF5_FOUND)
-    target_include_directories(ns2d_common_serial PUBLIC ${HDF5_INCLUDE_DIRS})
-    target_link_libraries(ns2d_common_serial PUBLIC ${HDF5_LIBRARIES})
-    target_compile_definitions(ns2d_common_serial PUBLIC NS2D_HAVE_HDF5=1)
-  endif()
+  add_common_library(ns2d_common_serial)
   set(NS2D_SERIAL_COMMON ns2d_common_serial)
-endif()
-if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(ns2d_common PRIVATE -Wall -Wextra -Wpedantic)
-  if(TARGET ns2d_common_serial)
-    target_compile_options(ns2d_common_serial PRIVATE -Wall -Wextra -Wpedantic)
-  endif()
 endif()
 
 function(configure_host_target target)

@@ -16,8 +16,10 @@ class Solver {
     [[nodiscard]] double benchmark(std::uint64_t warmupSteps, std::uint64_t measuredSteps);
 
   private:
-    void buildLinearOperator();
-    void buildIntegrationCoefficients();
+    SpectralField buildLinearOperator() const;
+    void buildIntegrationCoefficients(const SpectralField &linearOperator,
+                                      std::vector<double> &stochasticNoiseScale);
+    void prepareStochasticNoise(const std::vector<double> &stochasticNoiseScale);
     void buildForcing();
     void generateNoise(SpectralField &noise);
     void step();
@@ -26,18 +28,17 @@ class Solver {
     void restoreRandomState(const RestartState &state);
     void initializeTimeStepping(const SpectralField &vorticity);
     void writeOutputFrame(const RestartState &state, const DiagnosticsSample &sample,
-                          DiagnosticsAverages &segmentAverages);
+                          DiagnosticSums &segmentOutputSums);
     void writeState(const RestartState &state);
     SpectralField makeBenchmarkState() const;
 
     Parameters parameters_;
     std::unique_ptr<NonlinearBackend> backend_;
     std::unique_ptr<BaseTransform> baseTransform_;
-    SpectralField linearOperator_;
     IntegrationCoefficients coefficients_;
     SpectralField noise_;
     SpectralField diagnosticNonlinearTerm_;
-    std::vector<double> forcingAmplitude_, stochasticNoiseScale_, noiseWeights_;
+    std::vector<double> forcingAmplitude_, noiseWeights_;
     std::vector<std::size_t> forcedIndices_;
     std::vector<std::pair<std::size_t, std::size_t>> compactNoiseRealityPairs_;
     std::size_t forcedModeCount_ = 0;

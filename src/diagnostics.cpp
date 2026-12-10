@@ -104,15 +104,15 @@ DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const Spectr
     return sample;
 }
 
-void accumulateDiagnostics(const DiagnosticsSample &sample, DiagnosticsAverages &averages) {
-    if (averages.count == std::numeric_limits<std::uint64_t>::max())
+void accumulateDiagnostics(const DiagnosticsSample &sample, DiagnosticSums &sampledSums) {
+    if (sampledSums.count == std::numeric_limits<std::uint64_t>::max())
         throw std::runtime_error("diagnostic sample count would overflow");
     for (const auto [values, sums] :
-         {std::pair{&sample.energySpectrum, &averages.energySpectrum},
-          std::pair{&sample.enstrophySpectrum, &averages.enstrophySpectrum},
-          std::pair{&sample.energyFlux, &averages.energyFlux},
-          std::pair{&sample.enstrophyFlux, &averages.enstrophyFlux}}) {
-        if (averages.count == 0)
+         {std::pair{&sample.energySpectrum, &sampledSums.energySpectrum},
+          std::pair{&sample.enstrophySpectrum, &sampledSums.enstrophySpectrum},
+          std::pair{&sample.energyFlux, &sampledSums.energyFlux},
+          std::pair{&sample.enstrophyFlux, &sampledSums.enstrophyFlux}}) {
+        if (sampledSums.count == 0)
             sums->assign(values->size(), 0.0);
         if (sums->size() != values->size())
             throw std::runtime_error("invalid diagnostic average size");
@@ -122,16 +122,16 @@ void accumulateDiagnostics(const DiagnosticsSample &sample, DiagnosticsAverages 
                 throw std::runtime_error("diagnostic average overflow");
         }
     }
-    ++averages.count;
+    ++sampledSums.count;
 }
 
 void appendDiagnostics(const Parameters &parameters, double time, std::uint64_t frame,
                        const SpectralField &vorticity, const DiagnosticsSample &sample,
-                       const DiagnosticsAverages &averages,
-                       const DiagnosticsAverages &segmentAverages) {
+                       const DiagnosticSums &sampledSums,
+                       const DiagnosticSums &segmentOutputSums) {
     const auto bins = parameters.spectrumBins();
     const double binWidth = std::min(2.0 * nsPi / parameters.lx(), 2.0 * nsPi / parameters.ly());
-    if (averages.count == 0 || segmentAverages.count == 0)
+    if (sampledSums.count == 0 || segmentOutputSums.count == 0)
         throw std::runtime_error("cannot write diagnostics without samples");
     const auto &energySpectrum = sample.energySpectrum;
     const auto &enstrophySpectrum = sample.enstrophySpectrum;
@@ -152,21 +152,22 @@ void appendDiagnostics(const Parameters &parameters, double time, std::uint64_t 
         numericOutput(parameters.outputDirectory / "spectra.csv", std::ios::out | std::ios::app);
     auto fluxes =
         numericOutput(parameters.outputDirectory / "fluxes.csv", std::ios::out | std::ios::app);
+    const double segmentCount = static_cast<double>(segmentOutputSums.count);
+    const double sampleCount = static_cast<double>(sampledSums.count);
     for (std::size_t i = 0; i < bins; ++i) {
         const double shellWavenumber = static_cast<double>(i) * binWidth;
         spectra << time << ',' << frame << ',' << shellWavenumber << ',' << energySpectrum[i] << ','
                 << enstrophySpectrum[i] << ','
-                << segmentAverages.energySpectrum[i] / static_cast<double>(segmentAverages.count)
-                << ','
-                << segmentAverages.enstrophySpectrum[i] / static_cast<double>(segmentAverages.count)
-                << ',' << averages.energySpectrum[i] / static_cast<double>(averages.count) << ','
-                << averages.enstrophySpectrum[i] / static_cast<double>(averages.count) << '\n';
+                << segmentOutputSums.energySpectrum[i] / segmentCount << ','
+                << segmentOutputSums.enstrophySpectrum[i] / segmentCount << ','
+                << sampledSums.energySpectrum[i] / sampleCount << ','
+                << sampledSums.enstrophySpectrum[i] / sampleCount << '\n';
         fluxes << time << ',' << frame << ',' << shellWavenumber << ',' << energyFlux[i] << ','
                << enstrophyFlux[i] << ','
-               << segmentAverages.energyFlux[i] / static_cast<double>(segmentAverages.count) << ','
-               << segmentAverages.enstrophyFlux[i] / static_cast<double>(segmentAverages.count)
-               << ',' << averages.energyFlux[i] / static_cast<double>(averages.count) << ','
-               << averages.enstrophyFlux[i] / static_cast<double>(averages.count) << '\n';
+               << segmentOutputSums.energyFlux[i] / segmentCount << ','
+               << segmentOutputSums.enstrophyFlux[i] / segmentCount << ','
+               << sampledSums.energyFlux[i] / sampleCount << ','
+               << sampledSums.enstrophyFlux[i] / sampleCount << '\n';
     }
     spectra.close();
     fluxes.close();

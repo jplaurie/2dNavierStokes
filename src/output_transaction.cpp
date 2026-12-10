@@ -12,11 +12,9 @@ namespace {
 constexpr std::array csvNames{"diagnostics.csv", "spectra.csv", "fluxes.csv", "modes.csv"};
 
 std::array<std::filesystem::path, 3> frameFiles(const Parameters &parameters, std::uint64_t frame) {
-    std::ostringstream suffix;
-    suffix << std::setw(8) << std::setfill('0') << frame;
-    return {parameters.dataDirectory / ("vorticity_" + suffix.str() + ".dat"),
-            parameters.dataDirectory / ("checkpoint_" + suffix.str() + ".bin"),
-            parameters.dataDirectory / ("vorticity_" + suffix.str() + ".h5")};
+    // Journal entries use this order on disk.
+    return {vorticityPath(parameters, frame), checkpointPath(parameters, frame),
+            hdf5VorticityPath(parameters, frame)};
 }
 
 std::filesystem::path appended(const std::filesystem::path &path, const char *suffix) {
@@ -31,9 +29,7 @@ std::optional<std::uint64_t> committedFrame(const Parameters &parameters) {
     std::string format, key;
     double time;
     std::uint64_t frame;
-    if (!(in >> format) ||
-        (format != "ns2d_restart_v1" && format != "ns2d_restart_v2" &&
-         format != "ns2d_restart_v3" && format != "ns2d_restart_v4") ||
+    if (!(in >> format) || format != "ns2d_restart_v4" ||
         !(in >> key >> time) || key != "time" || !(in >> key >> frame) || key != "frame")
         throw std::runtime_error("cannot recover output with malformed restart metadata");
     return frame;

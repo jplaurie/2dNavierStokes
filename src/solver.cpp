@@ -40,53 +40,54 @@ std::uint64_t resolveRandomSeed(std::uint64_t configuredSeed) {
 Solver::Solver(Parameters parameters, std::unique_ptr<NonlinearBackend> backend)
     : parameters_(std::move(parameters)), backend_(std::move(backend)),
       baseTransform_(std::make_unique<BaseTransform>(parameters_)),
-      linearOperator_(makeSpectralField(parameters_)), diagnosticNonlinearTerm_(),
       forcingAmplitude_(parameters_.spectralSize()),
-      stochasticNoiseScale_(parameters_.usesStochasticForcing() ? parameters_.spectralSize() : 0),
       random_(parameters_.randomSeed = resolveRandomSeed(parameters_.randomSeed)) {
 #ifdef _OPENMP
     if (parameters_.threadCount > 0)
         omp_set_num_threads(parameters_.threadCount);
 #endif
-    buildLinearOperator();
-    buildIntegrationCoefficients();
-    SpectralField{}.swap(linearOperator_);
-    if (parameters_.forcingEnabled) {
+    const auto noiseScaleSize = parameters_.usesStochasticForcing() ? parameters_.spectralSize() : 0;
+    std::vector<double> stochasticNoiseScale(noiseScaleSize);
+    buildIntegrationCoefficients(buildLinearOperator(), stochasticNoiseScale);
+    if (parameters_.forcingEnabled)
         buildForcing();
-        compactNoise_ = parameters_.usesStochasticForcing() &&
-                        backend_->noiseLayout() != NonlinearBackend::NoiseLayout::fullField;
-        const bool generateHere =
-            backend_->noiseLayout() != NonlinearBackend::NoiseLayout::rootForcedModes ||
-            backendIsRoot();
-        if (parameters_.usesStochasticForcing() && generateHere) {
-            noise_.resize(compactNoise_ ? forcedIndices_.size() : parameters_.spectralSize());
-            noiseWeights_.reserve(forcedIndices_.size());
-            for (const std::size_t index : forcedIndices_)
-                noiseWeights_.push_back(forcingAmplitude_[index] * std::sqrt(0.5) *
-                                        stochasticNoiseScale_[index]);
-        }
-        if (parameters_.usesStochasticForcing() && compactNoise_ && generateHere) {
-            for (std::size_t destination = 0; destination < forcedIndices_.size(); ++destination) {
-                const std::size_t index = forcedIndices_[destination];
-                const std::size_t x = index % parameters_.nxf();
-                const std::size_t y = index / parameters_.nxf();
-                if (x != 0 || y <= parameters_.ny / 2)
-                    continue;
-                const std::size_t partnerIndex = (parameters_.ny - y) * parameters_.nxf();
-                const auto partner =
-                    std::lower_bound(forcedIndices_.begin(), forcedIndices_.end(), partnerIndex);
-                if (partner == forcedIndices_.end() || *partner != partnerIndex)
-                    throw std::logic_error("compact stochastic mode lacks its conjugate");
-                compactNoiseRealityPairs_.emplace_back(
-                    destination, static_cast<std::size_t>(partner - forcedIndices_.begin()));
-            }
-        }
-    }
-    std::vector<double>{}.swap(stochasticNoiseScale_);
+    if (parameters_.usesStochasticForcing())
+        prepareStochasticNoise(stochasticNoiseScale);
 }
 
-void Solver::buildLinearOperator() {
-    forEachIndex(linearOperator_.size(), [&](std::size_t index) {
+void Solver::prepareStochasticNoise(const std::vector<double> &stochasticNoiseScale) {
+    const auto layout = backend_->noiseLayout();
+    compactNoise_ = layout != NonlinearBackend::NoiseLayout::fullField;
+    if (layout == NonlinearBackend::NoiseLayout::rootForcedModes && !backendIsRoot())
+        return;
+
+    noise_.resize(compactNoise_ ? forcedIndices_.size() : parameters_.spectralSize());
+    noiseWeights_.reserve(forcedIndices_.size());
+    for (const std::size_t index : forcedIndices_)
+        noiseWeights_.push_back(forcingAmplitude_[index] * std::sqrt(0.5) *
+                                stochasticNoiseScale[index]);
+
+    if (!compactNoise_)
+        return;
+    for (std::size_t destination = 0; destination < forcedIndices_.size(); ++destination) {
+        const std::size_t index = forcedIndices_[destination];
+        const std::size_t x = index % parameters_.nxf();
+        const std::size_t y = index / parameters_.nxf();
+        if (x != 0 || y <= parameters_.ny / 2)
+            continue;
+        const std::size_t partnerIndex = (parameters_.ny - y) * parameters_.nxf();
+        const auto partner =
+            std::lower_bound(forcedIndices_.begin(), forcedIndices_.end(), partnerIndex);
+        if (partner == forcedIndices_.end() || *partner != partnerIndex)
+            throw std::logic_error("compact stochastic mode lacks its conjugate");
+        compactNoiseRealityPairs_.emplace_back(
+            destination, static_cast<std::size_t>(partner - forcedIndices_.begin()));
+    }
+}
+
+SpectralField Solver::buildLinearOperator() const {
+    SpectralField linearOperator(parameters_.spectralSize());
+    forEachIndex(linearOperator.size(), [&](std::size_t index) {
         const std::size_t y = index / parameters_.nxf();
         const std::size_t x = index % parameters_.nxf();
         const double ky = waveNumberY(parameters_, y);
@@ -101,12 +102,14 @@ void Solver::buildLinearOperator() {
         }
         const double frequency =
             parameters_.betaPlane && k2 > 0.0 ? parameters_.beta * kx / k2 : 0.0;
-        linearOperator_[index] = Complex(value, frequency);
+        linearOperator[index] = Complex(value, frequency);
     });
-    requireFinite(linearOperator_, "linear operator; reduce dissipation coefficients or orders");
+    requireFinite(linearOperator, "linear operator; reduce dissipation coefficients or orders");
+    return linearOperator;
 }
 
-void Solver::buildIntegrationCoefficients() {
+void Solver::buildIntegrationCoefficients(const SpectralField &linearOperator,
+                                         std::vector<double> &stochasticNoiseScale) {
     // Taylor series near zero avoids cancellation; recurrence is stable away
     // from zero. Complex arguments include the analytically integrated beta term.
     const auto phi = [](Complex z, int order) {
@@ -150,8 +153,8 @@ void Solver::buildIntegrationCoefficients() {
         }
     }
     const double h = parameters_.timeStep;
-    forEachIndex(linearOperator_.size(), [&](std::size_t i) {
-        const Complex z = h * linearOperator_[i];
+    forEachIndex(linearOperator.size(), [&](std::size_t i) {
+        const Complex z = h * linearOperator[i];
         if (!std::isfinite(z.real()) || !std::isfinite(z.imag())) {
             coefficients.e1[i] = Complex(std::numeric_limits<double>::quiet_NaN(), 0.0);
             return; // Report outside the OpenMP region, without throwing in a worker.
@@ -179,12 +182,12 @@ void Solver::buildIntegrationCoefficients() {
                 }
             }
         }
-        if (!stochasticNoiseScale_.empty()) {
-            const double damping = -linearOperator_[i].real();
+        if (!stochasticNoiseScale.empty()) {
+            const double damping = -linearOperator[i].real();
             const double exponent = -2.0 * (damping * h);
             // Exact covariance of the linear stochastic convolution. Circular
             // complex Gaussian noise is invariant under the beta-plane rotation.
-            stochasticNoiseScale_[i] =
+            stochasticNoiseScale[i] =
                 damping == 0.0 || exponent == 0.0
                     ? std::sqrt(h)
                     : std::sqrt(-std::expm1(exponent)) * (std::sqrt(0.5) / std::sqrt(damping));
@@ -413,12 +416,12 @@ RestartState Solver::prepareRun() {
                   << "\nrandom seed = " << parameters_.randomSeed << '\n';
     }
     initializeTimeStepping(state.vorticity);
-    if (parameters_.diagnosticSampleIntervalSteps != 0 && state.averages.count == 0) {
+    if (parameters_.diagnosticSampleIntervalSteps != 0 && state.sampledSums.count == 0) {
         backend_->evaluateCurrent(diagnosticNonlinearTerm_);
         if (backendIsRoot())
             accumulateDiagnostics(
                 evaluateDiagnostics(parameters_, state.vorticity, diagnosticNonlinearTerm_),
-                state.averages);
+                state.sampledSums);
     }
     if (backendIsRoot() && !state.restarting) {
         beginOutputTransaction(parameters_, state.frame);
@@ -481,11 +484,11 @@ double Solver::benchmark(std::uint64_t warmupSteps, std::uint64_t measuredSteps)
 }
 
 void Solver::writeOutputFrame(const RestartState &state, const DiagnosticsSample &sample,
-                              DiagnosticsAverages &segmentAverages) {
+                              DiagnosticSums &segmentOutputSums) {
     beginOutputTransaction(parameters_, state.frame);
-    accumulateDiagnostics(sample, segmentAverages);
-    appendDiagnostics(parameters_, state.time, state.frame, state.vorticity, sample, state.averages,
-                      segmentAverages);
+    accumulateDiagnostics(sample, segmentOutputSums);
+    appendDiagnostics(parameters_, state.time, state.frame, state.vorticity, sample, state.sampledSums,
+                      segmentOutputSums);
     writeState(state);
     finishOutputTransaction(parameters_);
     std::cout << "time = " << state.time << " file = " << state.frame
@@ -494,7 +497,7 @@ void Solver::writeOutputFrame(const RestartState &state, const DiagnosticsSample
 
 void Solver::run() {
     RestartState state = prepareRun();
-    DiagnosticsAverages segmentAverages;
+    DiagnosticSums segmentOutputSums;
     const long double initialTime = state.time;
     const auto start = std::chrono::steady_clock::now();
     for (std::uint64_t stepIndex = 0; stepIndex < parameters_.numberOfSteps; ++stepIndex) {
@@ -518,10 +521,10 @@ void Solver::run() {
                 const auto sample =
                     evaluateDiagnostics(parameters_, state.vorticity, diagnosticNonlinearTerm_);
                 if (sampleDue)
-                    accumulateDiagnostics(sample, state.averages);
+                    accumulateDiagnostics(sample, state.sampledSums);
                 if (outputDue) {
                     ++state.frame;
-                    writeOutputFrame(state, sample, segmentAverages);
+                    writeOutputFrame(state, sample, segmentOutputSums);
                 }
             }
         }

@@ -303,19 +303,19 @@ class CudaBackend final : public NonlinearBackend {
                          coefficientBuffers_[4].data(), coefficientBuffers_[5].data(),
                          coefficientBuffers_[6].data(), coefficientBuffers_[7].data(),
                          coefficientBuffers_[8].data(), coefficientBuffers_[9].data()};
-        for (std::size_t i : {0UL, 3UL, 4UL})
-            stageBuffers_[i].allocate(baseCount_); // a, n1, n2
+        stageA_.allocate(baseCount_);
+        n1_.allocate(baseCount_);
+        n2_.allocate(baseCount_);
         if (parameters_.usesStageB()) {
-            stageBuffers_[1].allocate(baseCount_);
-            stageBuffers_[5].allocate(baseCount_);
+            stageB_.allocate(baseCount_);
+            n3_.allocate(baseCount_);
         }
         if (parameters_.usesStageC()) {
-            stageBuffers_[2].allocate(baseCount_);
-            stageBuffers_[6].allocate(baseCount_);
+            stageC_.allocate(baseCount_);
+            n4_.allocate(baseCount_);
         }
-        stages_ = {stageBuffers_[0].data(), stageBuffers_[1].data(), stageBuffers_[2].data(),
-                   stageBuffers_[3].data(), stageBuffers_[4].data(), stageBuffers_[5].data(),
-                   stageBuffers_[6].data()};
+        stages_ = {stageA_.data(), stageB_.data(), stageC_.data(), n1_.data(),
+                   n2_.data(), n3_.data(), n4_.data()};
         forcing_.allocate(forcing.size());
         if (!forcing.empty())
             cudaCheck(cudaMemcpy(forcing_.data(), forcing.data(), forcing.size() * sizeof(double),
@@ -492,7 +492,8 @@ class CudaBackend final : public NonlinearBackend {
     }
 
     std::array<DeviceBuffer<cufftDoubleComplex>, 10> coefficientBuffers_;
-    std::array<DeviceBuffer<cufftDoubleComplex>, 7> stageBuffers_;
+    DeviceBuffer<cufftDoubleComplex> stageA_, stageB_, stageC_;
+    DeviceBuffer<cufftDoubleComplex> n1_, n2_, n3_, n4_;
     DeviceBuffer<cufftDoubleComplex> noise_;
     DeviceBuffer<std::size_t> noiseIndices_;
     DeviceBuffer<double> forcing_;

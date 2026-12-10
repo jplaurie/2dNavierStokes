@@ -13,15 +13,6 @@
 #include <sstream>
 #include <stdexcept>
 
-namespace {
-constexpr std::size_t checkpointChunkComplexValues = 4096;
-
-bool finiteSpectralField(const SpectralField &field) {
-    return std::all_of(field.begin(), field.end(), [](Complex x) {
-        return std::isfinite(x.real()) && std::isfinite(x.imag());
-    });
-}
-
 std::filesystem::path vorticityPath(const Parameters &parameters, std::uint64_t frame) {
     std::ostringstream name;
     name << "vorticity_" << std::setw(8) << std::setfill('0') << frame << ".dat";
@@ -34,16 +25,19 @@ std::filesystem::path hdf5VorticityPath(const Parameters &parameters, std::uint6
     return parameters.dataDirectory / name.str();
 }
 
-std::filesystem::path legacyVorticityPath(const Parameters &parameters, int frame) {
-    std::ostringstream name;
-    name << "w." << std::setw(6) << std::setfill('0') << frame;
-    return parameters.dataDirectory / name.str();
-}
-
 std::filesystem::path checkpointPath(const Parameters &parameters, std::uint64_t frame) {
     std::ostringstream name;
     name << "checkpoint_" << std::setw(8) << std::setfill('0') << frame << ".bin";
     return parameters.dataDirectory / name.str();
+}
+
+namespace {
+constexpr std::size_t checkpointChunkComplexValues = 4096;
+
+bool finiteSpectralField(const SpectralField &field) {
+    return std::all_of(field.begin(), field.end(), [](Complex x) {
+        return std::isfinite(x.real()) && std::isfinite(x.imag());
+    });
 }
 
 SpectralField readCheckpoint(const Parameters &parameters, std::uint64_t frame) {
@@ -58,26 +52,20 @@ SpectralField readCheckpoint(const Parameters &parameters, std::uint64_t frame) 
     input.read(reinterpret_cast<char *>(&ny), sizeof(ny));
     input.read(reinterpret_cast<char *>(&count), sizeof(count));
     const std::string format(magic, 7);
-    if (!input || (format != "NS2DCP1" && format != "NS2DCP2") || nx != parameters.nx ||
+    if (!input || format != "NS2DCP2" || nx != parameters.nx ||
         ny != parameters.ny || count != parameters.spectralSize())
         throw std::runtime_error("invalid spectral checkpoint header: " + path.string());
     SpectralField field(static_cast<std::size_t>(count));
-    if (format == "NS2DCP1") {
-        // Compatibility with checkpoints produced during early development.
-        input.read(reinterpret_cast<char *>(field.data()),
-                   static_cast<std::streamsize>(field.size() * sizeof(Complex)));
-    } else {
-        std::vector<double> buffer(2 * checkpointChunkComplexValues);
-        for (std::size_t offset = 0; offset < field.size();) {
-            const std::size_t chunk = std::min(checkpointChunkComplexValues, field.size() - offset);
-            input.read(reinterpret_cast<char *>(buffer.data()),
-                       static_cast<std::streamsize>(2 * chunk * sizeof(double)));
-            if (!input)
-                break;
-            for (std::size_t i = 0; i < chunk; ++i)
-                field[offset + i] = Complex(buffer[2 * i], buffer[2 * i + 1]);
-            offset += chunk;
-        }
+    std::vector<double> buffer(2 * checkpointChunkComplexValues);
+    for (std::size_t offset = 0; offset < field.size();) {
+        const std::size_t chunk = std::min(checkpointChunkComplexValues, field.size() - offset);
+        input.read(reinterpret_cast<char *>(buffer.data()),
+                   static_cast<std::streamsize>(2 * chunk * sizeof(double)));
+        if (!input)
+            break;
+        for (std::size_t i = 0; i < chunk; ++i)
+            field[offset + i] = Complex(buffer[2 * i], buffer[2 * i + 1]);
+        offset += chunk;
     }
     if (!input || input.peek() != std::ifstream::traits_type::eof())
         throw std::runtime_error("invalid spectral checkpoint payload: " + path.string());
@@ -133,34 +121,9 @@ void initializeCsv(const std::filesystem::path &path, const std::string &header,
         std::ifstream input(path);
         std::string existingHeader;
         std::getline(input, existingHeader);
-        if (existingHeader != header) {
-            // Upgrade only the two known pre-statistics schemas. Keep every
-            // old column and mark unavailable historical averages as missing.
-            const std::string suffix = path.filename() == "spectra.csv"
-                                           ? ",energy_spectrum_average,enstrophy_spectrum_average"
-                                       : path.filename() == "fluxes.csv"
-                                           ? ",energy_flux_average,enstrophy_flux_average"
-                                           : "";
-            if (suffix.empty() || existingHeader + suffix != header)
-                throw std::runtime_error("CSV header does not match this solver version: " +
-                                         path.string());
-            const auto temporary = std::filesystem::path(path.string() + ".upgrade.tmp");
-            std::ofstream output(temporary);
-            if (!output)
-                throw std::runtime_error("cannot upgrade CSV: " + path.string());
-            output << header << '\n';
-            std::string line;
-            while (std::getline(input, line))
-                if (!line.empty())
-                    output << line << ",," << '\n';
-            if (!input.eof())
-                throw std::runtime_error("failed while reading CSV: " + path.string());
-            output.close();
-            if (!output)
-                throw std::runtime_error("failed while upgrading CSV: " + path.string());
-            input.close();
-            std::filesystem::rename(temporary, path);
-        }
+        if (existingHeader != header)
+            throw std::runtime_error("CSV header does not match this solver version: " +
+                                     path.string());
         return;
     }
     if (!append && std::filesystem::exists(path) && !overwrite)
@@ -229,6 +192,77 @@ bool containsSolverOutput(const std::filesystem::path &directory) {
                        [&](const char *name) { return std::filesystem::exists(directory / name); });
 }
 
+RestartState readSavedState(const Parameters &parameters, const std::filesystem::path &restartPath,
+                            bool isRoot) {
+    RestartState state;
+    std::ifstream input(restartPath);
+    std::string format;
+    std::getline(input, format);
+    if (format != "ns2d_restart_v4")
+        throw std::runtime_error("unsupported restart format (expected ns2d_restart_v4): " +
+                                 restartPath.string());
+    std::size_t savedNx = 0, savedNy = 0;
+    double savedAspectRatio = 0.0;
+    std::string key;
+    if (!(input >> key >> state.time) || key != "time" || !(input >> key >> state.frame) ||
+        key != "frame" || !(input >> key >> savedNx) || key != "nx" ||
+        !(input >> key >> savedNy) || key != "ny" || !(input >> key >> savedAspectRatio) ||
+        key != "aspectRatio" || !(input >> key >> state.randomSeed) || key != "randomSeed")
+        throw std::runtime_error("malformed restart metadata: " + restartPath.string());
+    if (!std::isfinite(state.time) || state.time < 0.0 ||
+        state.frame == std::numeric_limits<std::uint64_t>::max())
+        throw std::runtime_error("invalid time or frame in restart metadata: " +
+                                 restartPath.string());
+    input >> std::ws;
+    std::getline(input, key, ' ');
+    if (key != "randomEngine")
+        throw std::runtime_error("restart is missing randomEngine state");
+    std::getline(input, state.randomEngineState);
+    std::getline(input, key, ' ');
+    if (key != "randomDistribution")
+        throw std::runtime_error("restart is missing randomDistribution state");
+    std::getline(input, state.randomDistributionState);
+    int numericsVersion = 0;
+    if (!(input >> key >> numericsVersion) || key != "numericsVersion" || numericsVersion != 3)
+        throw std::runtime_error("unsupported restart numerics version");
+    if (savedNx != parameters.nx || savedNy != parameters.ny ||
+        savedAspectRatio != parameters.aspectRatio)
+        throw std::runtime_error(
+            "restart grid or aspect ratio does not match the parameter file");
+    const auto readCounter = [&](const char *expected, std::uint64_t &value) {
+        std::string token;
+        if (!(input >> key >> token) || key != expected)
+            return false;
+        const auto result =
+            std::from_chars(token.data(), token.data() + token.size(), value);
+        return result.ec == std::errc{} && result.ptr == token.data() + token.size();
+    };
+    if (!readCounter("completedSteps", state.completedSteps) ||
+        !(input >> key >> state.averagingStartTime) || key != "averagingStartTime" ||
+        !readCounter("diagnosticSamples", state.sampledSums.count) ||
+        !std::isfinite(state.averagingStartTime) || state.averagingStartTime < 0.0 ||
+        state.averagingStartTime > state.time ||
+        (state.sampledSums.count != 0 && state.sampledSums.count - 1 > state.completedSteps))
+        throw std::runtime_error("invalid diagnostic restart metadata");
+    for (auto *values : {&state.sampledSums.energySpectrum, &state.sampledSums.enstrophySpectrum,
+                         &state.sampledSums.energyFlux, &state.sampledSums.enstrophyFlux}) {
+        if (state.sampledSums.count != 0) {
+            values->resize(parameters.spectrumBins());
+            for (double &value : *values)
+                if (!(input >> value) || !std::isfinite(value))
+                    throw std::runtime_error("invalid diagnostic restart sums");
+        }
+    }
+    if (!(input >> std::ws).eof())
+        throw std::runtime_error("unexpected diagnostic restart data");
+    state.vorticity = readCheckpoint(parameters, state.frame);
+    state.restarting = true;
+    if (isRoot)
+        std::cout << "restarting at time " << state.time << " from frame " << state.frame
+                  << '\n';
+    return state;
+}
+
 } // namespace
 
 RestartState readRestart(const Parameters &parameters, BaseTransform &transform, bool isRoot) {
@@ -238,129 +272,21 @@ RestartState readRestart(const Parameters &parameters, BaseTransform &transform,
     std::vector<double> real;
     const auto restartPath = parameters.dataDirectory / "restart_state.txt";
 
-    if (std::filesystem::exists(restartPath)) {
-        std::ifstream input(restartPath);
-        std::string format;
-        std::getline(input, format);
-        const bool versionOne = format == "ns2d_restart_v1";
-        const bool versionFour = format == "ns2d_restart_v4";
-        const bool versionThree = format == "ns2d_restart_v3" || versionFour;
-        if (!versionOne && format != "ns2d_restart_v2" && !versionThree)
-            throw std::runtime_error("unsupported restart format: " + restartPath.string());
-        std::size_t savedNx = 0, savedNy = 0;
-        double savedAspectRatio = 0.0;
-        std::string key;
-        if (!(input >> key >> state.time) || key != "time" || !(input >> key >> state.frame) ||
-            key != "frame" || !(input >> key >> savedNx) || key != "nx" ||
-            !(input >> key >> savedNy) || key != "ny" || !(input >> key >> savedAspectRatio) ||
-            key != "aspectRatio" || !(input >> key >> state.randomSeed) || key != "randomSeed")
-            throw std::runtime_error("malformed restart metadata: " + restartPath.string());
-        if (!std::isfinite(state.time) || state.time < 0.0 ||
-            state.frame == std::numeric_limits<std::uint64_t>::max())
-            throw std::runtime_error("invalid time or frame in restart metadata: " +
-                                     restartPath.string());
-        input >> std::ws;
-        std::getline(input, key, ' ');
-        if (key != "randomEngine")
-            throw std::runtime_error("restart is missing randomEngine state");
-        std::getline(input, state.randomEngineState);
-        if (!versionOne) {
-            std::getline(input, key, ' ');
-            if (key != "randomDistribution")
-                throw std::runtime_error("restart is missing randomDistribution state");
-            std::getline(input, state.randomDistributionState);
-        }
-        if (versionThree) {
-            int version = 0;
-            if (!(input >> key >> version) || key != "numericsVersion" || version != 3)
-                throw std::runtime_error("unsupported restart numerics version");
-        } else if (isRoot) {
-            std::cout << "warning: loading an older checkpoint; continuation uses "
-                         "the updated "
-                         "linear and stochastic integration methods\n";
-        }
-        if (savedNx != parameters.nx || savedNy != parameters.ny ||
-            savedAspectRatio != parameters.aspectRatio)
-            throw std::runtime_error(
-                "restart grid or aspect ratio does not match the parameter file");
-        if (versionFour) {
-            const auto readCounter = [&](const char *expected, std::uint64_t &value) {
-                std::string token;
-                if (!(input >> key >> token) || key != expected)
-                    return false;
-                const auto result =
-                    std::from_chars(token.data(), token.data() + token.size(), value);
-                return result.ec == std::errc{} && result.ptr == token.data() + token.size();
-            };
-            if (!readCounter("completedSteps", state.completedSteps) ||
-                !(input >> key >> state.averagingStartTime) || key != "averagingStartTime" ||
-                !readCounter("diagnosticSamples", state.averages.count) ||
-                !std::isfinite(state.averagingStartTime) || state.averagingStartTime < 0.0 ||
-                state.averagingStartTime > state.time ||
-                (state.averages.count != 0 && state.averages.count - 1 > state.completedSteps))
-                throw std::runtime_error("invalid diagnostic restart metadata");
-            for (auto *values : {&state.averages.energySpectrum, &state.averages.enstrophySpectrum,
-                                 &state.averages.energyFlux, &state.averages.enstrophyFlux}) {
-                if (state.averages.count != 0) {
-                    values->resize(parameters.spectrumBins());
-                    for (double &value : *values)
-                        if (!(input >> value) || !std::isfinite(value))
-                            throw std::runtime_error("invalid diagnostic restart sums");
-                }
-            }
-            if (!(input >> std::ws).eof())
-                throw std::runtime_error("unexpected diagnostic restart data");
-        } else {
-            state.averagingStartTime = state.time;
-            if (isRoot)
-                std::cout << "warning: legacy checkpoint starts a new diagnostic averaging window; "
-                             "use offline averaging to include earlier frames\n";
-        }
-        state.vorticity = readCheckpoint(parameters, state.frame);
-        state.restarting = true;
+    if (std::filesystem::exists(restartPath))
+        return readSavedState(parameters, restartPath, isRoot);
+    if (std::filesystem::exists(parameters.dataDirectory / "curframe.dat"))
+        throw std::runtime_error("unsupported legacy restart: curframe.dat");
+    if (parameters.initialConditionFile.empty()) {
+        real.assign(parameters.nx * parameters.ny, 0.0);
         if (isRoot)
-            std::cout << "restarting at time " << state.time << " from frame " << state.frame
-                      << '\n';
-    } else if (std::filesystem::exists(parameters.dataDirectory / "curframe.dat")) {
-        double legacyTime = 0.0;
-        int legacyFrame = -1;
-        std::ifstream input(parameters.dataDirectory / "curframe.dat");
-        if (!(input >> legacyTime >> legacyFrame))
-            throw std::runtime_error("invalid legacy curframe.dat");
-        if (!std::isfinite(legacyTime) || legacyTime < 0.0)
-            throw std::runtime_error("invalid time in legacy curframe.dat");
-        if (legacyFrame < 0) {
-            real.assign(parameters.nx * parameters.ny, 0.0);
-            if (isRoot)
-                std::cout << "legacy curframe.dat requests a zero-vorticity start\n";
-        } else {
-            state.time = legacyTime;
-            state.averagingStartTime = legacyTime;
-            state.frame = static_cast<std::uint64_t>(legacyFrame);
-            real = readRealField(legacyVorticityPath(parameters, legacyFrame), parameters);
-            state.restarting = true;
-            if (isRoot)
-                std::cout << "warning: importing a legacy restart without random-generator "
-                             "state; future stochastic forcing will not reproduce the "
-                             "uninterrupted trajectory\n";
-        }
+            std::cout << "starting from zero vorticity\n";
     } else {
-        state.time = 0.0;
-        state.frame = 0;
-        if (parameters.initialConditionFile.empty()) {
-            real.assign(parameters.nx * parameters.ny, 0.0);
-            if (isRoot)
-                std::cout << "starting from zero vorticity\n";
-        } else {
-            real = readRealField(parameters.initialConditionFile, parameters);
-            if (isRoot)
-                std::cout << "starting from " << parameters.initialConditionFile << '\n';
-        }
+        real = readRealField(parameters.initialConditionFile, parameters);
+        if (isRoot)
+            std::cout << "starting from " << parameters.initialConditionFile << '\n';
     }
-    if (state.vorticity.empty()) {
-        transform.forward(real, state.vorticity);
-        enforceRealityConstraints(state.vorticity, parameters);
-    }
+    transform.forward(real, state.vorticity);
+    enforceRealityConstraints(state.vorticity, parameters);
     if (!finiteSpectralField(state.vorticity))
         throw std::runtime_error("initial or restarted vorticity contains non-finite coefficients");
     return state;
@@ -492,10 +418,10 @@ void writeRestart(const Parameters &parameters, const RestartState &state,
         << "numericsVersion 3\n"
         << "completedSteps " << state.completedSteps << '\n'
         << "averagingStartTime " << state.averagingStartTime << '\n'
-        << "diagnosticSamples " << state.averages.count << '\n';
-    for (const auto *values : {&state.averages.energySpectrum, &state.averages.enstrophySpectrum,
-                               &state.averages.energyFlux, &state.averages.enstrophyFlux}) {
-        if (values->size() != (state.averages.count ? parameters.spectrumBins() : 0))
+        << "diagnosticSamples " << state.sampledSums.count << '\n';
+    for (const auto *values : {&state.sampledSums.energySpectrum, &state.sampledSums.enstrophySpectrum,
+                               &state.sampledSums.energyFlux, &state.sampledSums.enstrophyFlux}) {
+        if (values->size() != (state.sampledSums.count ? parameters.spectrumBins() : 0))
             throw std::runtime_error("invalid diagnostic checkpoint size");
         for (double value : *values) {
             if (!std::isfinite(value))

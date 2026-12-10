@@ -1,9 +1,8 @@
 #!/usr/bin/env python3
-"""Compare sparse sampling with dense observations, restarts, and legacy migration."""
+"""Compare sparse sampling with dense observations, restarts, and restart validation."""
 import argparse
 import csv
 import math
-import shutil
 from pathlib import Path
 import tempfile
 
@@ -94,53 +93,30 @@ def main():
         changed = simulate("changed_interval",2,7,2)
         assert statistics(changed)[:2] == (10,4)
 
-        # Exercise v3 metadata and old CSV-header upgrades on a real run.
-        legacy = simulate("legacy",2,1,0)
-        metadata = legacy / "data/restart_state.txt"
-        old = metadata.read_text().split("completedSteps ")[0].replace("ns2d_restart_v4", "ns2d_restart_v3")
-        metadata.write_text(old)
-        for name in COLUMNS:
-            path = legacy / "output" / name
-            with path.open() as stream:
-                rows = [row[:-2] for row in csv.reader(stream)]
-            with path.open("w",newline="") as stream:
-                csv.writer(stream, lineterminator="\n").writerows(rows)
-        simulate("legacy",2,1,3)
-        assert statistics(legacy)[:2] == (2,1)
-        for name in COLUMNS:
-            assert history(legacy,name)[1][0][COLUMNS[name][0]+"_average"] == ""
         # Malformed persistent sums must fail before advancing the trajectory.
+        saved = simulate("invalid_restart", 2, 1, 0)
+        metadata = saved / "data/restart_state.txt"
         original = metadata.read_text()
         prefix, sums = original.split("diagnosticSamples ")
         lines = sums.splitlines()
         lines[1] = "nan " + " ".join(lines[1].split()[1:])
         metadata.write_text(prefix+"diagnosticSamples "+"\n".join(lines)+"\n")
-        run(command,legacy,error="invalid diagnostic restart sums")
+        run(command,saved,error="invalid diagnostic restart sums")
         metadata.write_text(original.replace("completedSteps 2", "completedSteps 18446744073709551615"))
-        run(command,legacy,error="overflow completed step count")
+        run(command,saved,error="overflow completed step count")
         metadata.write_text(original+"unexpected\n")
-        run(command,legacy,error="unexpected diagnostic restart data")
+        run(command,saved,error="unexpected diagnostic restart data")
 
         for counter in ("completedSteps", "diagnosticSamples"):
             altered = original.splitlines()
             altered = [counter+" -1" if line.startswith(counter+" ") else line for line in altered]
             metadata.write_text("\n".join(altered)+"\n")
-            run(command,legacy,error="invalid diagnostic restart metadata")
+            run(command,saved,error="invalid diagnostic restart metadata")
         metadata.write_text(original)
-        parameters(legacy,nx=20,ny=16,numberOfSteps=1)
-        run(command,legacy,error="restart grid or aspect ratio does not match")
-        # Historical physical-field restarts also establish an explicit window.
-        imported = parameters(root/"physical_legacy",numberOfSteps=1,outputIntervalSteps=1,
-                              diagnosticSampleIntervalSteps=3,timeStep=.001)
-        (imported/"data").mkdir()
-        (imported/"data/curframe.dat").write_text("5.0 2\n")
-        shutil.copyfile(initial,imported/"data/w.000002")
-        run(command,imported)
-        restored=(imported/"data/restart_state.txt").read_text()
-        assert "averagingStartTime 5\n" in restored
-        assert statistics(imported)[:2] == (1,1)
+        parameters(saved,nx=20,ny=16,numberOfSteps=1)
+        run(command,saved,error="restart grid or aspect ratio does not match")
 
-    print("Sampling, stochastic trajectories, persistent averages and legacy migration passed")
+    print("Sampling, stochastic trajectories and restart validation passed")
 
 
 if __name__ == "__main__":

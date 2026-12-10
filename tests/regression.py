@@ -277,11 +277,34 @@ def output(root, cpu):
     require("recovered interrupted output frame 0" in run(cpu, fresh).stdout, "Initial frame not recovered")
     require(checkpoint(fresh) == checkpoint(full), "Fresh recovery changed initial trajectory")
 
-    # Old checkpoint states remain readable, with an explicit numerical-version notice.
+    # Retired formats must fail explicitly, without rewriting the saved run.
     metadata = fresh / "data/restart_state.txt"
-    metadata.write_text(metadata.read_text().split("completedSteps ")[0].replace("ns2d_restart_v4", "ns2d_restart_v2")
-                        .replace("numericsVersion 3\n", ""))
-    require("loading an older checkpoint" in run(cpu, fresh).stdout, "Missing migration notice")
+    original_metadata = metadata.read_text()
+    for version in (1, 2, 3):
+        metadata.write_text(original_metadata.replace("ns2d_restart_v4", f"ns2d_restart_v{version}"))
+        run(cpu, fresh, error="unsupported restart format")
+    metadata.write_text(original_metadata)
+
+    binary = fresh / "data/checkpoint_00000001.bin"
+    original_checkpoint = binary.read_bytes()
+    binary.write_bytes(b"NS2DCP1" + original_checkpoint[7:])
+    run(cpu, fresh, error="invalid spectral checkpoint header")
+    binary.write_bytes(original_checkpoint)
+
+    for name in ("spectra.csv", "fluxes.csv"):
+        path = fresh / "output" / name
+        current = path.read_text()
+        old = "".join(line.rsplit(",", 2)[0] + "\n" for line in current.splitlines())
+        path.write_text(old)
+        run(cpu, fresh, error="CSV header does not match")
+        require(path.read_text() == old, "Retired CSV was rewritten")
+        path.write_text(current)
+
+    physical = parameters(root / "legacy_physical")
+    (physical / "data").mkdir()
+    (physical / "data/curframe.dat").write_text("5.0 2\n")
+    run(cpu, physical, error="unsupported legacy restart: curframe.dat")
+    require(not (physical / "data/restart_state.txt").exists(), "Legacy directory started a new run")
     print("Output recovery, collision safety, mode availability and parameter histories passed")
 
 

@@ -67,7 +67,7 @@ void checkTransactionOrdering(const std::filesystem::path &root) {
     std::filesystem::create_directory(parameters.dataDirectory);
     std::filesystem::create_directory(parameters.outputDirectory);
     std::ofstream metadata(parameters.dataDirectory / "restart_state.txt");
-    metadata << "ns2d_restart_v3\ntime 0\nframe 4\n";
+    metadata << "ns2d_restart_v4\ntime 0\nframe 4\n";
     metadata.close();
     require(static_cast<bool>(metadata), "could not create restart metadata fixture");
     requireFailure([&] { beginOutputTransaction(parameters, 4); },

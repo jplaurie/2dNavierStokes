@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-struct DiagnosticsAverages {
+struct DiagnosticSums {
     std::vector<double> energySpectrum, enstrophySpectrum, energyFlux, enstrophyFlux;
     std::uint64_t count = 0;
 };
@@ -24,11 +24,15 @@ struct RestartState {
     std::uint64_t frame = 0, completedSteps = 0;
     std::uint64_t randomSeed = 0;
     double averagingStartTime = 0.0;
-    DiagnosticsAverages averages;
+    DiagnosticSums sampledSums;
     SpectralField vorticity;
     std::string randomEngineState, randomDistributionState;
     bool restarting = false;
 };
+
+std::filesystem::path vorticityPath(const Parameters &parameters, std::uint64_t frame);
+std::filesystem::path hdf5VorticityPath(const Parameters &parameters, std::uint64_t frame);
+std::filesystem::path checkpointPath(const Parameters &parameters, std::uint64_t frame);
 
 // The metadata rename commits a frame. The journal permits rollback of CSV
 // appends and uncommitted files after an exception or process interruption.
@@ -46,11 +50,11 @@ void writeVorticity(const Parameters &parameters, BaseTransform &transform,
                     const SpectralField &vorticity, double time, std::uint64_t frame);
 DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const SpectralField &vorticity,
                                       const SpectralField &nonlinearTerm);
-void accumulateDiagnostics(const DiagnosticsSample &sample, DiagnosticsAverages &averages);
+void accumulateDiagnostics(const DiagnosticsSample &sample, DiagnosticSums &sampledSums);
 void appendDiagnostics(const Parameters &parameters, double time, std::uint64_t frame,
                        const SpectralField &vorticity, const DiagnosticsSample &sample,
-                       const DiagnosticsAverages &averages,
-                       const DiagnosticsAverages &segmentAverages);
+                       const DiagnosticSums &sampledSums,
+                       const DiagnosticSums &segmentOutputSums);
 void writeRestart(const Parameters &parameters, const RestartState &state,
                   const std::string &randomEngineState, const std::string &randomDistributionState);
 void writeForcingFiles(const Parameters &parameters, const std::vector<double> &amplitude,

@@ -122,8 +122,10 @@ velocity reconstruction, plotting style, and animation writer.
 
 ## Statistical averages and burn-in
 
-Use instantaneous spectra and fluxes to average across invocations, independently
-of the solver's per-invocation `segment_mean_*` columns:
+The solver writes two sets of means to the spectra and flux CSVs.
+The `*_average` columns accumulate scheduled diagnostic samples across restarts.
+The `segment_mean_*` columns average output events within one invocation.
+For a separate time window, run `time_average.py` on the instantaneous columns.
 
 ```bash
 python3 scripts/time_average.py --input-dir output/my_run \

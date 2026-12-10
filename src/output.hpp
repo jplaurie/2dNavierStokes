@@ -4,6 +4,7 @@
 #include "fftw_utils.hpp"
 
 #include <cstdint>
+#include <fstream>
 #include <string>
 #include <vector>
 
@@ -30,6 +31,8 @@ struct RestartState {
     bool restarting = false;
 };
 
+std::ofstream numericOutput(const std::filesystem::path &path,
+                            std::ios::openmode mode = std::ios::out);
 std::filesystem::path vorticityPath(const Parameters &parameters, std::uint64_t frame);
 std::filesystem::path hdf5VorticityPath(const Parameters &parameters, std::uint64_t frame);
 std::filesystem::path checkpointPath(const Parameters &parameters, std::uint64_t frame);

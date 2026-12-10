@@ -1,9 +1,5 @@
 # Backend benchmarks
 
-Benchmark tooling for **v0.5.0**. The recorded campaigns retain their original
-pre-release build labels and measured source hashes; the exact source snapshot
-is linked below. Version metadata changes do not alter those measurements.
-
 This benchmark times complete unforced ETD4-B timesteps on square grids with 3/2-rule padding. Each step
 contains four nonlinear right-hand-side evaluations; each evaluation performs four inverse FFTs,
 one physical-space Jacobian product, and one forward FFT.
@@ -26,6 +22,11 @@ ranks, and `CPU serial` is linked to code compiled without OpenMP or threaded FF
 backend retains the spectral state, integrator stages, coefficients, forcing, and noise in FP64;
 only the padded FFT fields and physical-space Jacobian product use FP32.
 
+Each benchmark links the same compiled backend as
+its corresponding solver. A full CUDA build compiles the backend once for FP64
+and once for mixed precision. To check a new build against the CPU reference
+before timing it, follow the [MPI and CUDA test instructions](../README.md#build-and-test).
+
 The plot's timing panel reports absolute ETD4 step time. Its speedup panel is normalized by the
 single-core `CPU serial` backend, which is the conventional baseline for total parallel speedup.
 
@@ -36,9 +37,11 @@ requires Matplotlib.
 
 ## Reproducible campaigns
 
-The runner now calibrates both timed work and warm-up duration, rotates backend
+The runner calibrates both timed work and warm-up duration, rotates backend
 order between trials, checks positive/consistent timings and a finite final-state
 checksum, and records executable SHA-256 hashes, source hashes and the CMake cache.
+The runner rejects repeated backend, resolution, or thread-count selections.
+The plotter checks for duplicate trials, missing trials, and missing resolutions.
 Metadata remains `status: incomplete` until all requested trials complete; the
 plotter refuses an incomplete campaign. Calibration targets are estimates, not
 strict wall-clock limits. The warm-up and timed-step counts are capped at one
@@ -58,9 +61,9 @@ python3 benchmarks/plot_benchmarks.py
 The `--cuda-graph` flag affects CUDA executables only. Without it the runner
 measures ordinary CUDA launches. `--fftw-planning estimate|measure|patient`
 selects host FFT planning explicitly; planning remains outside the timed region.
-The default is `estimate`, matching the original benchmark and solver default.
+The default is `estimate` for both the benchmark and the solver.
 
-As in the 1D solver, measure thread scaling rather than assuming every core helps:
+Measure CPU thread scaling with a separate campaign.
 
 ```bash
 python3 benchmarks/run_benchmarks.py --build-dir build/release \
@@ -80,10 +83,6 @@ omit `--cuda-graph`, and choose distinct output/metadata files. Do not pool grap
 modes, thread counts or FFT planning modes into one set of timing trials. A plot
 without a serial baseline has no speedup curves.
 
-The original v0.3 raw CSV and machine metadata are retained under
-[`historical_v0.3/`](historical_v0.3/).
-
-
 ## Recorded campaign, 2026-11-30
 
 - `results.csv` / `system.json`: all five backends, 64²–4096², CUDA graphs enabled.
@@ -94,21 +93,6 @@ The original v0.3 raw CSV and machine metadata are retained under
 
 All three campaigns use three trials per configuration, a one-second timing
 and warm-up target, at least three measured steps and at least two warm-up steps.
-Both CUDA variants passed backend regression and sampled-statistics tests with
-and without graph replay. Release validation covered 23 tests across the CPU,
-MPI and CUDA builds; a minimal build without OpenMP/HDF5/MPI/CUDA passed 10 tests.
-Test results validate the exercised cases rather than certifying arbitrary
-production parameters or long-time mixed-precision accuracy.
-
-
-The runner rejects repeated backend, resolution and thread-count selections,
-which would otherwise duplicate trial numbers and bias pooled results. The
-plotter rejects duplicate trials, incomplete trial counts and missing resolutions.
-Calibration probes are capped at one million steps as well as the timed and
-warm-up work. The measured CSVs remain the original, complete campaigns;
-second-pass changes affect input validation, plotting and restart/analysis
-handling rather than the timed integration kernels.
-
-The source snapshot used for the recorded campaigns is preserved in
-[73989941dd9a](https://github.com/jplaurie/2dNavierStokes/commit/73989941dd9ade7bb1719ed6258a577cdd91b3bd).
-Its source files match the per-file SHA-256 hashes in all three metadata files.
+The three JSON files record the executable hashes, source hashes and CMake
+configuration for the measured runs. To check a build on your own hardware,
+use the [backend regression tests](../README.md#build-and-test).

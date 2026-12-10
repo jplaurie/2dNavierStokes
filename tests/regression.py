@@ -277,9 +277,18 @@ def output(root, cpu):
     require("recovered interrupted output frame 0" in run(cpu, fresh).stdout, "Initial frame not recovered")
     require(checkpoint(fresh) == checkpoint(full), "Fresh recovery changed initial trajectory")
 
-    # Retired formats must fail explicitly, without rewriting the saved run.
     metadata = fresh / "data/restart_state.txt"
     original_metadata = metadata.read_text()
+    for key, description in (("randomEngine", "random-generator"),
+                             ("randomDistribution", "normal-distribution")):
+        pattern = rf"^{key} (.*)$"
+        for replacement in (f"{key} ", rf"{key} \1 unexpected"):
+            damaged = re.sub(pattern, replacement, original_metadata, count=1, flags=re.MULTILINE)
+            metadata.write_text(damaged)
+            run(cpu, fresh, error=f"cannot restore {description} state")
+            require(metadata.read_text() == damaged, "Rejected restart advanced the saved run")
+
+    # Retired formats must fail explicitly, without rewriting the saved run.
     for version in (1, 2, 3):
         metadata.write_text(original_metadata.replace("ns2d_restart_v4", f"ns2d_restart_v{version}"))
         run(cpu, fresh, error="unsupported restart format")

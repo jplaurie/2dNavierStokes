@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from ns2d_plotting import (
+    add_movie_arguments,
     discover_vorticity,
     domain_lengths,
     read_csv,
@@ -42,15 +43,8 @@ def parse_arguments() -> argparse.Namespace:
     parser.add_argument(
         "--diagnostics", type=Path, default=root / "output/diagnostics.csv"
     )
-    parser.add_argument("--output", type=Path, default=root / "figures/vorticity.mp4")
+    add_movie_arguments(parser, root / "figures/vorticity.mp4")
     parser.add_argument("--quantity", choices=[*QUANTITIES, "all"], default="vorticity")
-    parser.add_argument("--frames", nargs="*", type=int)
-    parser.add_argument("--start", type=int)
-    parser.add_argument("--stop", type=int)
-    parser.add_argument("--stride", type=int, default=1)
-    parser.add_argument("--fps", type=float, default=12.0)
-    parser.add_argument("--dpi", type=int, default=140)
-    parser.add_argument("--codec", choices=["h264", "h265"], default="h264")
     parser.add_argument("--vmin", type=float, help="override scale for one quantity")
     parser.add_argument("--vmax", type=float, help="override scale for one quantity")
     parser.add_argument(
@@ -60,7 +54,6 @@ def parse_arguments() -> argparse.Namespace:
         help="derive fixed limits from all frames, the first frame, or each frame",
     )
     parser.add_argument("--interpolation", default="bilinear")
-    parser.add_argument("--no-tex", action="store_true")
     return parser.parse_args()
 
 

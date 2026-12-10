@@ -9,15 +9,6 @@
 #include <stdexcept>
 
 namespace {
-std::ofstream numericOutput(const std::filesystem::path &path,
-                            std::ios::openmode mode = std::ios::out) {
-    std::ofstream output(path, mode);
-    if (!output)
-        throw std::runtime_error("cannot write output file: " + path.string());
-    output << std::scientific << std::setprecision(12);
-    return output;
-}
-
 double waveNumber(const Parameters &parameters, std::size_t x, std::size_t y) {
     return std::hypot(waveNumberX(parameters, x), waveNumberY(parameters, y));
 }
@@ -27,22 +18,12 @@ DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const Spectr
                                       const SpectralField &nonlinearTerm) {
     const std::size_t bins = parameters.spectrumBins();
     DiagnosticsSample sample;
-    auto &energySpectrum = sample.energySpectrum;
-    auto &enstrophySpectrum = sample.enstrophySpectrum;
-    auto &energyFlux = sample.energyFlux;
-    auto &enstrophyFlux = sample.enstrophyFlux;
-    energySpectrum.resize(bins);
-    enstrophySpectrum.resize(bins);
-    energyFlux.resize(bins);
-    enstrophyFlux.resize(bins);
+    sample.energySpectrum.resize(bins);
+    sample.enstrophySpectrum.resize(bins);
+    sample.energyFlux.resize(bins);
+    sample.enstrophyFlux.resize(bins);
     std::vector<double> energyShell(bins), enstrophyShell(bins);
-    auto &energy = sample.energy;
-    auto &enstrophy = sample.enstrophy;
-    auto &energyViscosity = sample.energyViscosity;
-    auto &energyDrag = sample.energyDrag;
-    auto &enstrophyViscosity = sample.enstrophyViscosity;
-    auto &enstrophyDrag = sample.enstrophyDrag;
-    const double binWidth = std::min(2.0 * nsPi / parameters.lx(), 2.0 * nsPi / parameters.ly());
+    const double binWidth = parameters.spectrumBinWidth();
 
     for (std::size_t y = 0; y < parameters.ny; ++y) {
         for (std::size_t x = 0; x < parameters.nxf(); ++x) {
@@ -51,8 +32,8 @@ DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const Spectr
             const std::size_t index = spectralIndex(x, y, parameters.nxf());
             const double w2 = std::norm(vorticity[index]);
             if (k > 0.0) {
-                energy += 0.5 * multiplicity * w2 / (k * k);
-                enstrophy += 0.5 * multiplicity * w2;
+                sample.energy += 0.5 * multiplicity * w2 / (k * k);
+                sample.enstrophy += 0.5 * multiplicity * w2;
                 const double k2 = k * k;
                 double viscousDissipation = 0.0;
                 double dragDissipation = 0.0;
@@ -62,19 +43,19 @@ DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const Spectr
                 if (parameters.linearDrag > 0.0)
                     dragDissipation = multiplicity * parameters.linearDrag *
                                       std::pow(k2, parameters.dragOrder) * w2;
-                energyViscosity += viscousDissipation / k2;
-                energyDrag += dragDissipation / k2;
-                enstrophyViscosity += viscousDissipation;
-                enstrophyDrag += dragDissipation;
+                sample.energyViscosity += viscousDissipation / k2;
+                sample.energyDrag += dragDissipation / k2;
+                sample.enstrophyViscosity += viscousDissipation;
+                sample.enstrophyDrag += dragDissipation;
             }
 
             const std::size_t bin = static_cast<std::size_t>(k / binWidth);
             if (bin >= bins)
                 throw std::logic_error("spectrum bin count is too small");
             const double halfMultiplicity = 0.5 * multiplicity;
-            enstrophySpectrum[bin] += halfMultiplicity * w2;
+            sample.enstrophySpectrum[bin] += halfMultiplicity * w2;
             if (k > 0.0)
-                energySpectrum[bin] += halfMultiplicity * w2 / (k * k);
+                sample.energySpectrum[bin] += halfMultiplicity * w2 / (k * k);
             const double transfer =
                 multiplicity * std::real(std::conj(vorticity[index]) * nonlinearTerm[index]);
             enstrophyShell[bin] += transfer;
@@ -87,18 +68,18 @@ DiagnosticsSample evaluateDiagnostics(const Parameters &parameters, const Spectr
     for (std::size_t i = bins; i-- > 0;) {
         cumulativeEnergy += energyShell[i];
         cumulativeEnstrophy += enstrophyShell[i];
-        energyFlux[i] = cumulativeEnergy;
-        enstrophyFlux[i] = cumulativeEnstrophy;
+        sample.energyFlux[i] = cumulativeEnergy;
+        sample.enstrophyFlux[i] = cumulativeEnstrophy;
     }
     const auto finiteValues = [](const std::vector<double> &values) {
         return std::all_of(values.begin(), values.end(),
                            [](double value) { return std::isfinite(value); });
     };
-    if (!std::isfinite(energy) || !std::isfinite(enstrophy) || !std::isfinite(energyViscosity) ||
-        !std::isfinite(energyDrag) || !std::isfinite(enstrophyViscosity) ||
-        !std::isfinite(enstrophyDrag) || !finiteValues(energySpectrum) ||
-        !finiteValues(enstrophySpectrum) || !finiteValues(energyFlux) ||
-        !finiteValues(enstrophyFlux))
+    if (!std::isfinite(sample.energy) || !std::isfinite(sample.enstrophy) ||
+        !std::isfinite(sample.energyViscosity) || !std::isfinite(sample.energyDrag) ||
+        !std::isfinite(sample.enstrophyViscosity) || !std::isfinite(sample.enstrophyDrag) ||
+        !finiteValues(sample.energySpectrum) || !finiteValues(sample.enstrophySpectrum) ||
+        !finiteValues(sample.energyFlux) || !finiteValues(sample.enstrophyFlux))
         throw std::runtime_error(
             "diagnostics became non-finite; reduce the time step or coefficients");
     return sample;
@@ -130,21 +111,14 @@ void appendDiagnostics(const Parameters &parameters, double time, std::uint64_t 
                        const DiagnosticSums &sampledSums,
                        const DiagnosticSums &segmentOutputSums) {
     const auto bins = parameters.spectrumBins();
-    const double binWidth = std::min(2.0 * nsPi / parameters.lx(), 2.0 * nsPi / parameters.ly());
+    const double binWidth = parameters.spectrumBinWidth();
     if (sampledSums.count == 0 || segmentOutputSums.count == 0)
         throw std::runtime_error("cannot write diagnostics without samples");
-    const auto &energySpectrum = sample.energySpectrum;
-    const auto &enstrophySpectrum = sample.enstrophySpectrum;
-    const auto &energyFlux = sample.energyFlux;
-    const auto &enstrophyFlux = sample.enstrophyFlux;
-    const auto energy = sample.energy, enstrophy = sample.enstrophy;
-    const auto energyDrag = sample.energyDrag, energyViscosity = sample.energyViscosity;
-    const auto enstrophyDrag = sample.enstrophyDrag, enstrophyViscosity = sample.enstrophyViscosity;
     auto diagnostics = numericOutput(parameters.outputDirectory / "diagnostics.csv",
                                      std::ios::out | std::ios::app);
-    diagnostics << time << ',' << frame << ',' << energy << ',' << enstrophy << ',' << energyDrag
-                << ',' << energyViscosity << ',' << enstrophyDrag << ',' << enstrophyViscosity
-                << '\n';
+    diagnostics << time << ',' << frame << ',' << sample.energy << ',' << sample.enstrophy << ','
+                << sample.energyDrag << ',' << sample.energyViscosity << ',' << sample.enstrophyDrag
+                << ',' << sample.enstrophyViscosity << '\n';
     diagnostics.close();
     if (!diagnostics)
         throw std::runtime_error("failed while writing diagnostics.csv");
@@ -156,14 +130,14 @@ void appendDiagnostics(const Parameters &parameters, double time, std::uint64_t 
     const double sampleCount = static_cast<double>(sampledSums.count);
     for (std::size_t i = 0; i < bins; ++i) {
         const double shellWavenumber = static_cast<double>(i) * binWidth;
-        spectra << time << ',' << frame << ',' << shellWavenumber << ',' << energySpectrum[i] << ','
-                << enstrophySpectrum[i] << ','
+        spectra << time << ',' << frame << ',' << shellWavenumber << ',' << sample.energySpectrum[i]
+                << ',' << sample.enstrophySpectrum[i] << ','
                 << segmentOutputSums.energySpectrum[i] / segmentCount << ','
                 << segmentOutputSums.enstrophySpectrum[i] / segmentCount << ','
                 << sampledSums.energySpectrum[i] / sampleCount << ','
                 << sampledSums.enstrophySpectrum[i] / sampleCount << '\n';
-        fluxes << time << ',' << frame << ',' << shellWavenumber << ',' << energyFlux[i] << ','
-               << enstrophyFlux[i] << ','
+        fluxes << time << ',' << frame << ',' << shellWavenumber << ',' << sample.energyFlux[i]
+               << ',' << sample.enstrophyFlux[i] << ','
                << segmentOutputSums.energyFlux[i] / segmentCount << ','
                << segmentOutputSums.enstrophyFlux[i] / segmentCount << ','
                << sampledSums.energyFlux[i] / sampleCount << ','
@@ -212,7 +186,7 @@ void writeForcingFiles(const Parameters &parameters, const std::vector<double> &
         else
             out << "stochastic";
         out << ',' << forcedModes << ',';
-        if (parameters.forcingEnabled && parameters.forcingProfile != ForcingProfile::singleMode)
+        if (parameters.usesStochasticForcing())
             out << std::setprecision(17) << energyInjectionCoefficient << ','
                 << enstrophyInjectionCoefficient;
         else

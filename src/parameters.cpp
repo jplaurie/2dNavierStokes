@@ -5,13 +5,14 @@
 #include <fstream>
 #include <iomanip>
 #include <limits>
+#include <numbers>
 #include <optional>
 #include <sstream>
 #include <stdexcept>
 #include <type_traits>
 
 namespace {
-constexpr double pi = 3.141592653589793238462643383279502884;
+using std::numbers::pi;
 
 #ifndef NS2D_VERSION
 #define NS2D_VERSION "unknown"
@@ -199,8 +200,10 @@ void applyParameter(const ParameterSetting &setting, Parameters &parameters) {
 double Parameters::lx() const { return 2.0 * pi * aspectRatio; }
 double Parameters::ly() const { return 2.0 * pi; }
 
+double Parameters::spectrumBinWidth() const { return std::min(2.0 * pi / lx(), 2.0 * pi / ly()); }
+
 std::size_t Parameters::spectrumBins() const {
-    const double binWidth = std::min(2.0 * pi / lx(), 2.0 * pi / ly());
+    const double binWidth = spectrumBinWidth();
     const double maximumKx = pi * static_cast<double>(nx) / lx();
     const double maximumKy = pi * static_cast<double>(ny) / ly();
     const double count = std::floor(std::hypot(maximumKx, maximumKy) / binWidth) + 1.0;

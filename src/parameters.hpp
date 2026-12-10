@@ -56,6 +56,7 @@ struct Parameters {
     [[nodiscard]] std::size_t spectralSize() const { return ny * nxf(); }
     [[nodiscard]] double lx() const;
     [[nodiscard]] double ly() const;
+    [[nodiscard]] double spectrumBinWidth() const;
     [[nodiscard]] std::size_t spectrumBins() const;
     [[nodiscard]] bool usesEtd() const { return integrator != Integrator::integratingFactorRk2; }
     [[nodiscard]] bool usesStageB() const {

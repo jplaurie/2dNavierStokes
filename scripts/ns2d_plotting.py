@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import argparse
 import re
 from pathlib import Path
 from typing import Iterable, Sequence
@@ -341,6 +342,19 @@ def save_figure(fig: plt.Figure, path: str | Path, dpi: int = 200) -> Path:
     destination.parent.mkdir(parents=True, exist_ok=True)
     fig.savefig(destination, dpi=dpi)
     return destination
+
+
+def add_movie_arguments(parser: argparse.ArgumentParser, default_output: Path) -> None:
+    """Register frame selection and rendering options shared by the movie commands."""
+    parser.add_argument("--output", type=Path, default=default_output)
+    parser.add_argument("--frames", nargs="*", type=int)
+    parser.add_argument("--start", type=int)
+    parser.add_argument("--stop", type=int)
+    parser.add_argument("--stride", type=int, default=1)
+    parser.add_argument("--fps", type=float, default=12.0)
+    parser.add_argument("--dpi", type=int, default=140)
+    parser.add_argument("--codec", choices=["h264", "h265"], default="h264")
+    parser.add_argument("--no-tex", action="store_true")
 
 
 def write_animation(

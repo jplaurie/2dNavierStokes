@@ -10,7 +10,7 @@
 #include <vector>
 
 namespace {
-#ifdef NS2D_TEST_MIXED
+#ifdef NS2D_CUDA_MIXED
 constexpr double nonlinearTolerance = 2.0e-7;
 #else
 constexpr double nonlinearTolerance = 2.0e-12;

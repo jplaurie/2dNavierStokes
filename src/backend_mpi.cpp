@@ -70,10 +70,8 @@ class MpiBackend final : public NonlinearBackend {
             throw std::runtime_error("FFTW-MPI could not create dealiased plans");
 
         for (std::size_t y = 0; y < parameters.ny; ++y) {
-            const long kyIndex = signedWave(y, parameters.ny);
-            const ptrdiff_t paddedRow = kyIndex >= 0
-                                            ? static_cast<ptrdiff_t>(kyIndex)
-                                            : static_cast<ptrdiff_t>(parameters.my()) + kyIndex;
+            const auto paddedRow =
+                static_cast<ptrdiff_t>(paddedWaveRow(y, parameters.ny, parameters.my()));
             if (paddedRow < firstRow_ || paddedRow >= firstRow_ + localRows_)
                 continue;
             const std::size_t localY = static_cast<std::size_t>(paddedRow - firstRow_);

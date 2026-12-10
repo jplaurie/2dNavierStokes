@@ -1,7 +1,15 @@
 #include "spectral.hpp"
 
+#include <algorithm>
+#include <cmath>
 #include <complex>
 #include <stdexcept>
+
+bool finiteSpectralField(const SpectralField &field) {
+    return std::all_of(field.begin(), field.end(), [](Complex x) {
+        return std::isfinite(x.real()) && std::isfinite(x.imag());
+    });
+}
 
 void enforceRealityConstraints(SpectralField &a, const Parameters &parameters) {
     if (a.size() != parameters.spectralSize())

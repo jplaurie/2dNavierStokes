@@ -13,6 +13,14 @@
 #include <sstream>
 #include <stdexcept>
 
+std::ofstream numericOutput(const std::filesystem::path &path, std::ios::openmode mode) {
+    std::ofstream out(path, mode);
+    if (!out)
+        throw std::runtime_error("cannot write output file: " + path.string());
+    out << std::scientific << std::setprecision(12);
+    return out;
+}
+
 std::filesystem::path vorticityPath(const Parameters &parameters, std::uint64_t frame) {
     std::ostringstream name;
     name << "vorticity_" << std::setw(8) << std::setfill('0') << frame << ".dat";
@@ -33,12 +41,6 @@ std::filesystem::path checkpointPath(const Parameters &parameters, std::uint64_t
 
 namespace {
 constexpr std::size_t checkpointChunkComplexValues = 4096;
-
-bool finiteSpectralField(const SpectralField &field) {
-    return std::all_of(field.begin(), field.end(), [](Complex x) {
-        return std::isfinite(x.real()) && std::isfinite(x.imag());
-    });
-}
 
 SpectralField readCheckpoint(const Parameters &parameters, std::uint64_t frame) {
     const auto path = checkpointPath(parameters, frame);
@@ -73,15 +75,6 @@ SpectralField readCheckpoint(const Parameters &parameters, std::uint64_t frame) 
         throw std::runtime_error("spectral checkpoint contains non-finite values: " +
                                  path.string());
     return field;
-}
-
-std::ofstream numericOutput(const std::filesystem::path &path,
-                            std::ios::openmode mode = std::ios::out) {
-    std::ofstream out(path, mode);
-    if (!out)
-        throw std::runtime_error("cannot write output file: " + path.string());
-    out << std::scientific << std::setprecision(12);
-    return out;
 }
 
 std::vector<double> readRealField(const std::filesystem::path &path, const Parameters &parameters) {
@@ -266,8 +259,6 @@ RestartState readSavedState(const Parameters &parameters, const std::filesystem:
 } // namespace
 
 RestartState readRestart(const Parameters &parameters, BaseTransform &transform, bool isRoot) {
-    std::filesystem::create_directories(parameters.dataDirectory);
-    std::filesystem::create_directories(parameters.outputDirectory);
     RestartState state;
     std::vector<double> real;
     const auto restartPath = parameters.dataDirectory / "restart_state.txt";

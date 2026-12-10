@@ -17,15 +17,8 @@
 #endif
 
 namespace {
-SpectralField makeSpectralField(const Parameters &parameters, bool needed = true) {
-    return needed ? SpectralField(parameters.spectralSize()) : SpectralField{};
-}
-
 void requireFinite(const SpectralField &values, const char *description) {
-    const bool valid = std::all_of(values.begin(), values.end(), [](Complex x) {
-        return std::isfinite(x.real()) && std::isfinite(x.imag());
-    });
-    if (!valid)
+    if (!finiteSpectralField(values))
         throw std::runtime_error(std::string(description) + " contains a non-finite coefficient");
 }
 
@@ -136,20 +129,20 @@ void Solver::buildIntegrationCoefficients(const SpectralField &linearOperator,
         return value;
     };
     auto &coefficients = coefficients_;
-    coefficients.e1 = makeSpectralField(parameters_);
+    coefficients.e1.resize(linearOperator.size());
     if (parameters_.usesEtd()) {
-        coefficients.q1 = makeSpectralField(parameters_);
-        coefficients.f1 = makeSpectralField(parameters_);
+        coefficients.q1.resize(linearOperator.size());
+        coefficients.f1.resize(linearOperator.size());
         if (parameters_.integrator != Integrator::etd2) {
-            coefficients.e2 = makeSpectralField(parameters_);
-            coefficients.q2 = makeSpectralField(parameters_);
-            coefficients.f2 = makeSpectralField(parameters_);
-            coefficients.f3 = makeSpectralField(parameters_);
+            coefficients.e2.resize(linearOperator.size());
+            coefficients.q2.resize(linearOperator.size());
+            coefficients.f2.resize(linearOperator.size());
+            coefficients.f3.resize(linearOperator.size());
         }
         if (parameters_.integrator == Integrator::etd4) {
-            coefficients.q3 = makeSpectralField(parameters_);
-            coefficients.q4 = makeSpectralField(parameters_);
-            coefficients.q5 = makeSpectralField(parameters_);
+            coefficients.q3.resize(linearOperator.size());
+            coefficients.q4.resize(linearOperator.size());
+            coefficients.q5.resize(linearOperator.size());
         }
     }
     const double h = parameters_.timeStep;
@@ -361,19 +354,17 @@ void Solver::validateRunBounds(const RestartState &state) const {
 }
 
 void Solver::restoreRandomState(const RestartState &state) {
-    if (!state.randomEngineState.empty()) {
-        std::istringstream savedRandomState(state.randomEngineState);
-        if (!(savedRandomState >> random_))
-            throw std::runtime_error("cannot restore random-generator state");
-        parameters_.randomSeed = state.randomSeed;
-    }
-    if (!state.randomDistributionState.empty()) {
-        std::istringstream savedDistributionState(state.randomDistributionState);
-        if (!(savedDistributionState >> normal_))
-            throw std::runtime_error("cannot restore normal-distribution state");
-    } else if (state.restarting) {
-        normal_.reset();
-    }
+    if (!state.restarting)
+        return;
+
+    const auto restore = [](const std::string &text, auto &value, const char *description) {
+        std::istringstream input(text);
+        if (!(input >> value) || !(input >> std::ws).eof())
+            throw std::runtime_error(std::string("cannot restore ") + description + " state");
+    };
+    restore(state.randomEngineState, random_, "random-generator");
+    restore(state.randomDistributionState, normal_, "normal-distribution");
+    parameters_.randomSeed = state.randomSeed;
 }
 
 void Solver::initializeTimeStepping(const SpectralField &vorticity) {

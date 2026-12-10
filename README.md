@@ -4,13 +4,10 @@ A C++20 solver for the doubly periodic two-dimensional vorticity equation. It
 uses a dealiased pseudo-spectral method, supports deterministic and stochastic
 forcing, and writes restartable simulations with CSV diagnostics.
 
-Current release: `v0.5.0` (2026-11-30).
-
-Version 0.5 adds independent diagnostic sampling, averages that continue across
-restarts, burn-in/time-weighted statistical analysis, and refreshed backend and
-thread-scaling benchmarks. See [diagnostic sampling](#diagnostic-sampling-and-running-averages)
+Solver version `0.5.0` supports independent diagnostic sampling and running
+averages across restarts. Saved diagnostics can also be averaged over a chosen
+time window. See [diagnostic sampling](#diagnostic-sampling-and-running-averages)
 and the [analysis guide](scripts/README.md#statistical-averages-and-burn-in).
-New restart metadata uses version 4; older executables cannot read it.
 
 Five executables share the same model, parameter format, integration methods,
 and output format:
@@ -25,9 +22,6 @@ and output format:
 
 When HDF5 is available, `ns2d_hdf5_export` converts compressed vorticity
 snapshots back to solver text fields or directly plottable gnuplot tables.
-
-The current solver is self-contained; the original source trees are available
-in the Git history for reference.
 
 ## Equation, forcing, and dissipation
 
@@ -196,20 +190,21 @@ the CUDA executables when no CUDA compiler is found. Useful options are:
 -DNS2D_BACKEND_TESTS=ON
 ```
 
-`NS2D_BACKEND_TESTS` adds MPI and CUDA comparisons when those executables can
-run locally, including direct Fourier-convolution checks on each backend. The
-standard suite checks numerical kernels, outputs, restart recovery, and
-parameter handling. Its HDF5 write-failure check uses a separate test executable
-to avoid HDF5 1.10's exit-time cleanup crash under persistent I/O errors; snapshot
-recovery and successful writes use the production executable.
-To check both CUDA precisions on a GPU workstation, enable the backend tests
-and select the CUDA test names. These cover nonlinear convolution, comparison
-with the CPU solver, and diagnostic sampling with and without graph replay.
+The standard suite covers numerical kernels, parameter handling, output, and
+restart recovery. With HDF5 enabled it also tests interrupted writes using a
+dedicated fault-injection executable. Recovery and successful writes exercise
+the production solver.
+
+On a workstation with MPI and a CUDA GPU, enable the optional backend tests.
+The MPI checks launch two local ranks. The CUDA checks exercise FP64 and mixed
+precision, including diagnostic sampling with and without graph replay. Both
+backends are checked against direct Fourier convolution and CPU trajectories.
 
 ```bash
-cmake -S . -B build/cuda -DCMAKE_BUILD_TYPE=Release -DNS2D_CUDA=ON -DNS2D_BACKEND_TESTS=ON
-cmake --build build/cuda -j
-ctest --test-dir build/cuda -R cuda --no-tests=error --output-on-failure
+cmake -S . -B build/backends -DCMAKE_BUILD_TYPE=Release -DNS2D_BACKEND_TESTS=ON
+cmake --build build/backends --parallel
+ctest --test-dir build/backends -R mpi --no-tests=error --output-on-failure
+ctest --test-dir build/backends -R cuda --no-tests=error --output-on-failure
 ```
 
 Convenience targets are `make cpu`,
@@ -220,7 +215,7 @@ GitHub Actions workflow.
 
 ## Performance benchmark
 
-The refreshed measurements below were made on 2026-11-30 on an AMD Ryzen 9
+The measurements below were made on 2026-11-30 on an AMD Ryzen 9
 9900X and NVIDIA GeForce RTX 5070. They time complete **unforced ETD4-B
 steps**, with 3/2-rule padding, one serial CPU core, 12 OpenMP threads,
 12 single-threaded MPI ranks, or one GPU. CUDA graph replay is enabled in
@@ -258,8 +253,7 @@ threads are a comparison point, not a claim about the best CPU setting:
 | 1,024 × 1,024 | 4 | 114.162 |
 | 2,048 × 2,048 | 12 | 604.995 |
 
-Use `threadCount` to choose a measured setting; automatic thread selection
-has not been changed. The mixed CUDA path retains state and integration in
+Use `threadCount` to choose a measured setting. The mixed CUDA path retains state and integration in
 FP64 and uses FP32 for padded FFT fields and the physical Jacobian product.
 Its accuracy remains workload dependent.
 
@@ -269,10 +263,8 @@ results. At 2048² the measured graph speedup over ordinary launches is
 difference in these campaigns. These compare separate campaign medians; examine
 the raw trial ranges before interpreting small differences.
 
-Raw measurements, executable/source hashes, CMake configuration, reproduction
-commands and the original v0.3 results are in the [benchmark guide](benchmarks/README.md).
-The historical timings are preserved as a record of their original build;
-comparisons across dates are not controlled measurements of an individual optimization.
+The benchmark guide includes the raw measurements, executable and source
+hashes, CMake configuration, and reproduction commands. [Benchmark guide](benchmarks/README.md)
 
 ## Quick start
 
@@ -309,8 +301,9 @@ Set `threadCount` in the parameter file to select host OpenMP threads per
 process; `0` uses the OpenMP runtime default. CPU and MPI FFTs use the same
 count when FFTW threads support is available. For MPI, plan for
 `ranks × threadCount` CPU cores. Spectral state, ETD coefficients, and stage
-fields remain slab-distributed; full fields are gathered to rank zero only at
-output frames. Only rank zero writes files.
+fields remain slab-distributed during timestepping. The backend gathers the
+fields needed for diagnostics to rank zero at sampling and output steps.
+Rank zero writes the simulation output.
 
 Stochastic increments are generated once on rank zero in the same mode order as
 the CPU reference, then scattered to the ranks that own those modes. Full-grid
@@ -377,8 +370,7 @@ is deterministic forcing at the `(m, +m)` and `(m, -m)` modes, where `m` is
 
 ## Diagnostic sampling and running averages
 
-As in the 1D Schrödinger–Helmholtz solver, diagnostic sampling can be more
-frequent than field output:
+To sample diagnostics every 100 steps and save fields every 1,000 steps, set
 
 ```text
 outputIntervalSteps 1000
@@ -386,7 +378,7 @@ diagnosticSampleIntervalSteps 100
 ```
 
 A positive sampling interval samples the initial state and every configured
-number of completed steps. Only these scheduled samples enter the new
+number of completed steps. Only these scheduled samples enter the
 `energy_spectrum_average`, `enstrophy_spectrum_average`, `energy_flux_average`
 and `enstrophy_flux_average` columns. Intermediate output events and an
 unscheduled final step do not add samples. Sampling does not write extra fields,
@@ -481,13 +473,16 @@ appended, and frame numbering continues. Matching `nx`, `ny`, and
 invocations. A split stochastic run reproduces an uninterrupted run on the
 same backend, hardware, FFT library, compiler, and thread/rank configuration.
 
-Resuming requires version-4 restart metadata, an `NS2DCP2` spectral checkpoint,
-and current headers in the diagnostic CSVs being appended. The solver rejects
-metadata versions 1–3, `NS2DCP1` checkpoints, and legacy `curframe.dat` restarts.
-It also rejects obsolete spectra and flux headers. To continue an archived run
-in one of these formats, use the solver version that wrote it. To start a new
-trajectory from a saved physical field, set `initialConditionFile` and choose
-fresh data and output directories.
+The `randomEngine` and `randomDistribution` lines in `restart_state.txt` save
+the state of the random generator and its normal distribution. Both records
+must parse in full. An empty record or trailing data stops the restart before
+the solver advances. To resume the exact trajectory after such an error, use
+an intact copy of the metadata and the spectral checkpoint for the same frame.
+
+Resuming requires `ns2d_restart_v4` metadata, an `NS2DCP2` spectral checkpoint,
+and matching column headers in each diagnostic CSV being appended. To start
+a new trajectory from a saved physical field, set `initialConditionFile` and
+choose fresh data and output directories.
 
 Output frames are journaled and committed atomically. On the next run, an
 interrupted frame is rolled back automatically. For a new simulation, use new
@@ -543,7 +538,7 @@ tests/
   regression.py               output, restart, and backend regression tests
   hdf5_output.py              HDF5 round-trip and exporter tests
 scripts/
-  time_average.py            streaming time-window averages and scalar statistics
+  time_average.py             streaming time-window averages and scalar statistics
   ns2d_plotting.py            shared readers, styling, and velocity recovery
   *.ipynb                     physical and diagnostic PDF plotting notebooks
   movie_*.py                  MP4/GIF field, spectrum, and flux movies
@@ -553,6 +548,9 @@ Configuration text is converted at the input boundary into typed values such
 as `Integrator` and `ForcingProfile`. Parsing, assignment, and cross-parameter
 validation are separate steps, so the numerical code never interprets raw
 configuration strings.
+
+CMake compiles each backend variant once. Its solver, benchmark, and
+backend-specific numerical tests all link the same compiled implementation.
 
 Each backend owns its simulation state and time-integration workspace after
 initialization. CPU uses the shared host stepper, MPI retains distributed slabs,
@@ -569,9 +567,6 @@ the Jacobian consistently on CPU, MPI, and CUDA. All executables otherwise use
 the same parameter, forcing, integration, diagnostic, and restart paths.
 
 ## Version history
-
-Earlier versions identify the main development milestones. The dates below
-record those milestones and subsequent release updates.
 
 | Version | Date | Changes |
 | --- | --- | --- |

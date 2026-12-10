@@ -4,8 +4,9 @@
 
 #include <array>
 #include <cstddef>
+#include <numbers>
 
-constexpr double nsPi = 3.141592653589793238462643383279502884;
+constexpr double nsPi = std::numbers::pi;
 
 // The four physical-space fields used to evaluate J(omega, psi). Giving the
 // components names keeps their ordering explicit across the CPU and MPI
@@ -62,4 +63,5 @@ inline Complex nonlinearFactor(NonlinearComponent component, double kx, double k
     return {};
 }
 
+[[nodiscard]] bool finiteSpectralField(const SpectralField &field);
 void enforceRealityConstraints(SpectralField &field, const Parameters &parameters);

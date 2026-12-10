@@ -1,9 +1,6 @@
 # Plotting and movies
 
-Analysis tools for solver **v0.5.0**. The statistical averaging CLI reads saved
-instantaneous columns from both pre-v0.5 histories and the extended CSV format.
-
-These notebooks and scripts read the current solver output format directly.
+These tools read the solver's field snapshots and diagnostic CSV files.
 The notebooks write publication-ready PDF figures, while the command-line
 movie generators produce MP4 or GIF animations. The physical-field tools read
 vorticity snapshots in either text (`.dat`) or self-describing HDF5
@@ -17,8 +14,9 @@ No additional velocity output from the solver is required.
 
 ## Requirements
 
-All tools require Python 3, NumPy, and Matplotlib; direct HDF5 input additionally
-requires `h5py`, and the notebooks require Jupyter. Install the optional Python
+The plotting tools require Python 3, NumPy, and Matplotlib. Direct HDF5 input
+also requires `h5py`, and the notebooks require Jupyter. The statistical
+averaging command uses the Python standard library. Install the optional Python
 reader with `python -m pip install h5py`. PDF plots use external LaTeX by
 default. Set `USE_TEX=False` in a notebook when LaTeX is unavailable. MP4
 output also requires `ffmpeg`; GIF output uses Matplotlib's Pillow writer.
@@ -58,9 +56,12 @@ averaged quantities and rates into domain integrals. The default plots densities
 
 ## Movies
 
-The movie scripts retain their command-line interfaces. Run any of them with
-`--help` for all options. They accept explicit frames or an inclusive range
-and support H.264 and H.265/HEVC output:
+All three movie commands accept the same frame and rendering options.
+Use `--frames 1 4 -1` to select frames 1, 4, and the last available frame
+in that order. Alternatively, `--start 1 --stop 100 --stride 2` takes every
+second available frame in the inclusive range. Rendering defaults to 12 fps
+and 140 dpi. Override these with `--fps` and `--dpi`. Each command lists its
+quantity-specific options with `--help`.
 
 ```bash
 python scripts/movie_vorticity.py \
@@ -118,7 +119,7 @@ ordinary CSV files and continue to use the existing readers.
 | `movie_fluxes.py` | Energy/enstrophy flux MP4/GIF |
 
 `ns2d_plotting.py` contains the shared text/HDF5 readers, frame selection,
-velocity reconstruction, plotting style, and animation writer.
+movie options, velocity reconstruction, plotting style, and animation writer.
 
 ## Statistical averages and burn-in
 
@@ -151,7 +152,7 @@ Duplicate/overlapping restart branches, partial frames, changing grids and
 non-finite instantaneous values are rejected. Repeated concatenated CSV headers
 are accepted only when their instantaneous-column ordering is consistent. Spectral processing streams one frame at a time with memory
 proportional to the number of bins. Scalar histories use compact double arrays for correlation
-analysis; historical running-mean columns are ignored throughout.
+analysis. Offline averages use the instantaneous columns.
 
 Scalar energy, enstrophy and dissipation summaries include the selected mean,
 sample standard deviation, an initial-positive paired autocorrelation estimate,

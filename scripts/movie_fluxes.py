@@ -11,6 +11,7 @@ import matplotlib.pyplot as plt
 import numpy as np
 
 from ns2d_plotting import (
+    add_movie_arguments,
     available_frames,
     read_csv,
     repository_root,
@@ -25,18 +26,10 @@ def parse_arguments() -> argparse.Namespace:
     root = repository_root()
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--input", type=Path, default=root / "output/fluxes.csv")
-    parser.add_argument("--output", type=Path, default=root / "figures/fluxes.mp4")
-    parser.add_argument("--frames", nargs="*", type=int)
-    parser.add_argument("--start", type=int)
-    parser.add_argument("--stop", type=int)
-    parser.add_argument("--stride", type=int, default=1)
+    add_movie_arguments(parser, root / "figures/fluxes.mp4")
     parser.add_argument("--segment-mean", action="store_true")
     parser.add_argument("--x-scale", choices=["linear", "log"], default="log")
     parser.add_argument("--y-scale", choices=["linear", "symlog"], default="symlog")
-    parser.add_argument("--fps", type=float, default=12.0)
-    parser.add_argument("--dpi", type=int, default=140)
-    parser.add_argument("--codec", choices=["h264", "h265"], default="h264")
-    parser.add_argument("--no-tex", action="store_true")
     return parser.parse_args()
 
 

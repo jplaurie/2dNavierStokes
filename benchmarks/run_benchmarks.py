@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import csv
+from functools import lru_cache
 from datetime import datetime, timezone
 import json
 import hashlib
@@ -34,16 +35,44 @@ def checked_output(command: list[str]) -> str:
         return "unknown"
 
 
-def physical_core_count() -> int:
-    cores: set[tuple[str, str]] = set()
-    for cpu in Path("/sys/devices/system/cpu").glob("cpu[0-9]*"):
+@lru_cache(maxsize=1)
+def cpu_topology() -> list[list[int]]:
+    if not hasattr(os, "sched_getaffinity"):
+        return []
+    cores: dict[tuple[str, str], list[int]] = {}
+    for cpu in sorted(os.sched_getaffinity(0)):
+        topology = Path(f"/sys/devices/system/cpu/cpu{cpu}/topology")
         try:
-            package = (cpu / "topology/physical_package_id").read_text().strip()
-            core = (cpu / "topology/core_id").read_text().strip()
-            cores.add((package, core))
+            package = (topology / "physical_package_id").read_text().strip()
+            core = (topology / "core_id").read_text().strip()
         except OSError:
-            pass
-    return len(cores) or (os.cpu_count() or 1)
+            return []
+        cores.setdefault((package, core), []).append(cpu)
+    return list(cores.values())
+
+
+def physical_core_count() -> int:
+    return len(cpu_topology()) or (os.cpu_count() or 1)
+
+
+def cpu_mask(threads: int) -> list[int]:
+    cores = cpu_topology()
+    if not cores or not shutil.which("taskset"):
+        return []
+    physical = [core[0] for core in cores]
+    siblings = [cpu for core in cores for cpu in core[1:]]
+    return (physical + siblings)[:threads]
+
+
+def benchmark_environment(threads: int) -> dict[str, str]:
+    environment = os.environ.copy()
+    # OpenMP binding narrows the calling thread's mask before FFTW creates its
+    # pthread workers. Keep the whole process mask available to both pools.
+    environment.update({"OMP_NUM_THREADS": str(threads), "OMP_PROC_BIND": "FALSE",
+                        "OMP_DYNAMIC": "FALSE"})
+    environment.pop("OMP_PLACES", None)
+    environment.pop("GOMP_CPU_AFFINITY", None)
+    return environment
 
 
 def parse_result(stdout: str) -> dict[str, str]:
@@ -76,18 +105,17 @@ def command_for(backend: str, executable: Path, resolution: int, steps: int,
     if backend == "mpi":
         return ["mpirun", "--bind-to", "core", "--map-by", "core", "-n",
                 str(mpi_ranks), *arguments]
+    if backend in ("cpu", "serial"):
+        cpus = cpu_mask(threads)
+        if cpus:
+            return ["taskset", "--cpu-list", ",".join(map(str, cpus)), *arguments]
     return arguments
 
 
 def run_once(backend: str, executable: Path, resolution: int, steps: int, warmup: int,
              mpi_ranks: int, cpu_threads: int, cuda_graph: bool = False,
              planning: str = "estimate") -> dict[str, str]:
-    environment = os.environ.copy()
-    environment.update({
-        "OMP_NUM_THREADS": str(cpu_threads if backend == "cpu" else 1),
-        "OMP_PROC_BIND": "close",
-        "OMP_PLACES": "cores",
-    })
+    environment = benchmark_environment(cpu_threads if backend == "cpu" else 1)
     command = command_for(backend, executable, resolution, steps, warmup,
                           mpi_ranks, cpu_threads, cuda_graph, planning)
     completed = subprocess.run(command, text=True, capture_output=True, env=environment)
@@ -128,6 +156,9 @@ def metadata(repo: Path, args: argparse.Namespace) -> dict[str, object]:
             cpu_model = match.group(1).strip()
     except OSError:
         pass
+    thread_counts = set(args.cpu_thread_counts or [args.cpu_threads]) if "cpu" in args.backends else set()
+    if "serial" in args.backends:
+        thread_counts.add(1)
     return {
         "generated_utc": datetime.now(timezone.utc).isoformat(),
         "hostname": platform.node(),
@@ -136,6 +167,9 @@ def metadata(repo: Path, args: argparse.Namespace) -> dict[str, object]:
         "logical_cpus": os.cpu_count(),
         "physical_cores_detected": physical_core_count(),
         "cpu_openmp_threads": args.cpu_threads,
+        "openmp_proc_bind": False,
+        "cpu_masks_by_thread_count": {count: cpu_mask(count) or None
+                                      for count in sorted(thread_counts)},
         "mpi_ranks": args.mpi_ranks,
         "gpu": checked_output(["nvidia-smi", "--query-gpu=name", "--format=csv,noheader"]),
         "gpu_driver": checked_output(

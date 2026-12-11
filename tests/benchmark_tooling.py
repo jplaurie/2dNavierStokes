@@ -40,6 +40,19 @@ class BenchmarkTests(unittest.TestCase):
         self.assertIn("mpirun",mpi)
         self.assertEqual(mpi[-3:],["1","0","estimate"])
 
+    def test_thread_pools_can_share_the_process_mask(self):
+        with patch.object(module, "cpu_topology", return_value=[[0, 4], [1, 5]]), \
+                patch.object(module.shutil, "which", return_value="/usr/bin/taskset"), \
+                patch.dict(os.environ, {"OMP_PLACES": "cores", "GOMP_CPU_AFFINITY": "0"}):
+            cpu = module.command_for("cpu", Path("benchmark"), 64, 10, 2, 2, 2)
+            self.assertEqual(cpu[:3], ["taskset", "--cpu-list", "0,1"])
+            self.assertEqual(module.cpu_mask(3), [0, 1, 4])
+            environment = module.benchmark_environment(2)
+            self.assertEqual(environment["OMP_PROC_BIND"], "FALSE")
+            self.assertEqual(environment["OMP_NUM_THREADS"], "2")
+            self.assertNotIn("OMP_PLACES", environment)
+            self.assertNotIn("GOMP_CPU_AFFINITY", environment)
+
     def test_calibration_probe_cap(self):
         calls = []
         def probe(*args):

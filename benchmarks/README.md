@@ -18,8 +18,10 @@ python3 benchmarks/plot_benchmarks.py
 ```
 
 By default, CPU/OpenMP and MPI use one worker per detected physical core. MPI uses single-threaded
-ranks, and `CPU serial` is linked to code compiled without OpenMP or threaded FFTW. The mixed CUDA
-backend retains the spectral state, integrator stages, coefficients, forcing, and noise in FP64;
+ranks, and `CPU serial` is linked to code compiled without OpenMP or threaded FFTW. On Linux,
+the runner uses `taskset` when available to assign one logical CPU per physical core before using
+SMT siblings. OpenMP binding is disabled inside the process so OpenMP and FFTW's pthread workers
+can use the same assigned mask. The mixed CUDA backend retains the spectral state, integrator stages, coefficients, forcing, and noise in FP64;
 only the padded FFT fields and physical-space Jacobian product use FP32.
 
 Each benchmark links the same compiled backend as
@@ -83,7 +85,7 @@ omit `--cuda-graph`, and choose distinct output/metadata files. Do not pool grap
 modes, thread counts or FFT planning modes into one set of timing trials. A plot
 without a serial baseline has no speedup curves.
 
-## Recorded campaign, 2026-11-30
+## Recorded campaign, 2026-12-11
 
 - `results.csv` / `system.json`: all five backends, 64²–4096², CUDA graphs enabled.
 - `thread_results.csv` / `thread_system.json`: serial CPU plus 1/2/4/8/12 OpenMP
@@ -93,6 +95,7 @@ without a serial baseline has no speedup curves.
 
 All three campaigns use three trials per configuration, a one-second timing
 and warm-up target, at least three measured steps and at least two warm-up steps.
-The three JSON files record the executable hashes, source hashes and CMake
-configuration for the measured runs. To check a build on your own hardware,
+The three JSON files record executable hashes, source hashes, process CPU masks,
+and sampled host activity. The Release build used CUDA architecture 120
+(`-DNS2D_CUDA_ARCHITECTURES=120`) for the RTX 5070. To check a build on your own hardware,
 use the [backend regression tests](../README.md#build-and-test).

@@ -232,56 +232,57 @@ GitHub Actions workflow.
 
 ## Performance benchmark
 
-The measurements below were made on 2026-11-30 on an AMD Ryzen 9
-9900X and NVIDIA GeForce RTX 5070. They time complete **unforced ETD4-B
-steps**, with 3/2-rule padding, one serial CPU core, 12 OpenMP threads,
-12 single-threaded MPI ranks, or one GPU. CUDA graph replay is enabled in
-this comparison; host FFT planning uses `estimate`.
+The measurements were made on 2026-12-11 on an AMD Ryzen 9 9900X and NVIDIA GeForce
+RTX 5070. They time complete **unforced ETD4-B steps**, with 3/2-rule padding, one serial
+CPU core, 12 OpenMP threads, 12 single-threaded MPI ranks, or one GPU. CUDA graph replay
+is enabled in the backend comparison. Host FFT planning uses `estimate`.
 
 ![Current backend timestep time and speedup](benchmarks/backend_scaling.svg)
 
-Median time per timestep in **milliseconds**, from three calibrated trials:
+Median time per timestep in **milliseconds**, from three calibrated trials.
 
 | Grid | CPU serial | OpenMP (12 threads) | MPI (12 ranks) | CUDA FP64 + graph | CUDA mixed + graph |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 512 × 512 | 27.630 | 22.796 | 11.446 | 3.857 | 0.508 |
-| 1,024 × 1,024 | 153.663 | 123.692 | 72.398 | 15.065 | 2.594 |
-| 2,048 × 2,048 | 736.113 | 611.193 | 486.881 | 67.618 | 12.654 |
-| 4,096 × 4,096 | 4,254.400 | 3,521.271 | 3,408.108 | 286.683 | 72.049 |
+| 512 × 512 | 28.612 | 28.895 | 11.771 | 3.858 | 0.509 |
+| 1,024 × 1,024 | 160.342 | 127.969 | 71.554 | 14.776 | 2.522 |
+| 2,048 × 2,048 | 772.575 | 296.541 | 452.675 | 65.019 | 12.364 |
+| 4,096 × 4,096 | 4657.913 | 1148.661 | 3319.881 | 281.915 | 71.477 |
 
-Each trial targets one second of timed work and one second of warm-up, with
-at least three measured and two warm-up steps. The largest CPU cases therefore
-run longer. Planning, initialization, warm-up, final-state download/checksum,
-diagnostics and file output are outside the timed interval; synchronization
-is included at both boundaries. Error bars show the observed minimum/maximum,
-not confidence intervals. Results depend on the machine and build.
+At 4,096 × 4,096, mixed CUDA took 71.48 ms per step, a 65.2× speedup
+over serial CPU on this machine.
 
-The CPU thread sweep below measures each configuration separately. Twelve
-threads are a comparison point, not a claim about the best CPU setting:
+Each trial targets one second of timed work and one second of warm-up, with at least three
+measured and two warm-up steps. The largest CPU cases therefore run longer. Planning,
+initialization, warm-up, final-state download and checksum, diagnostics, and file output
+are outside the timed interval. Synchronization is included at both boundaries. Error bars
+show the observed minimum and maximum of three trials.
+
+The CPU thread sweep uses one hardware thread per physical core. The full assigned CPU mask
+is available to both the OpenMP and FFTW pthread workers.
 
 ![CPU thread scaling](benchmarks/thread_scaling.svg)
 
-| Grid | Fastest tested OpenMP thread count | Time per step (ms) |
+| Grid | Lowest-median OpenMP thread count | Time per step (ms) |
 | ---: | ---: | ---: |
-| 64 × 64 | 1 | 0.431 |
-| 128 × 128 | 1 | 1.692 |
-| 256 × 256 | 4 | 4.551 |
-| 512 × 512 | 8 | 21.220 |
-| 1,024 × 1,024 | 4 | 114.162 |
-| 2,048 × 2,048 | 12 | 604.995 |
+| 64 × 64 | 4 | 0.350 |
+| 128 × 128 | 1 | 1.711 |
+| 256 × 256 | 4 | 4.825 |
+| 512 × 512 | 4 | 23.026 |
+| 1,024 × 1,024 | 4 | 105.956 |
+| 2,048 × 2,048 | 12 | 305.301 |
 
-Use `threadCount` to choose a measured setting. The mixed CUDA path retains state and integration in
-FP64 and uses FP32 for padded FFT fields and the physical Jacobian product.
-Its accuracy remains workload dependent.
+At 128 × 128, step times ranged from 2.37 to 19.09 ms with eight threads and from
+4.49 to 23.26 ms with 12 threads. The plot retains the full observed ranges.
 
-Separate ordinary-launch CUDA trials are retained alongside graph-enabled
-results. At 2048² the measured graph speedup over ordinary launches is
-0.98× for FP64 and 1.00× for mixed precision. Graph replay makes only a small
-difference in these campaigns. These compare separate campaign medians; examine
-the raw trial ranges before interpreting small differences.
+The mixed CUDA path retains state and integration in FP64 and uses FP32 for padded FFT fields
+and the physical Jacobian product. At 2,048 × 2,048, the ratio of ordinary-launch time to
+graph-replay time was 1.00× in FP64 and 1.00× in mixed precision. These ratios use
+medians from separate campaigns.
 
-The benchmark guide includes the raw measurements, executable and source
-hashes, CMake configuration, and reproduction commands. [Benchmark guide](benchmarks/README.md)
+Host activity was sampled about every two seconds across the campaigns with the desktop
+session active. No other GPU compute processes were observed. Peak sampled background CPU
+use was equivalent to 0.54 logical CPUs. Raw measurements, executable and source hashes,
+CMake configuration, and reproduction commands are in the [benchmark guide](benchmarks/README.md).
 
 ## Quick start
 

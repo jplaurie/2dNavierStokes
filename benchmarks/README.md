@@ -72,7 +72,7 @@ Measure CPU thread scaling with a separate campaign.
 
 ```bash
 python3 benchmarks/run_benchmarks.py --build-dir build/release \
-  --backends serial cpu --cpu-thread-counts 1 2 4 8 12 \
+  --backends serial cpu --cpu-thread-counts 1 2 4 6 8 12 24 \
   --resolutions 64 128 256 512 1024 2048 \
   --output benchmarks/thread_results.csv --metadata benchmarks/thread_system.json
 python3 benchmarks/plot_benchmarks.py --input benchmarks/thread_results.csv \
@@ -122,3 +122,7 @@ python3 benchmarks/run_benchmarks.py --build-dir build/release \
 The eight-thread configuration at 256 × 256 was recalibrated because its initial
 timed intervals fell well below the target duration. The CSV contains the repeated
 trials, and `calibration_repeats` in the OpenMP refresh metadata records both settings.
+
+The 6-thread and 24-thread series were added to the recorded CPU sweep using the same
+OpenMP-linked executable and planning mode. Their run metadata is in
+`thread_sweep_extension` in `thread_system.json`.

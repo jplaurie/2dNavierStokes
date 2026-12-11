@@ -262,15 +262,16 @@ warm-up steps. Planning, initialization, warm-up, final-state download and check
 diagnostics, and file output are outside the timed interval. Synchronization is included
 at both boundaries.
 
-The CPU thread sweep uses one hardware thread per physical core.
+The CPU sweep uses 1, 2, 4, 6, 8, 12, and 24 OpenMP threads. Up to 12 threads use
+distinct physical cores. The 24-thread runs use both SMT hardware threads per core.
 
 ![CPU thread scaling](benchmarks/thread_scaling.svg)
 
 | Grid | Lowest-median OpenMP thread count | Time per step (ms) |
 | ---: | ---: | ---: |
-| 64 × 64 | 4 | 0.247 |
-| 128 × 128 | 4 | 0.805 |
-| 256 × 256 | 8 | 1.300 |
+| 64 × 64 | 6 | 0.232 |
+| 128 × 128 | 6 | 0.697 |
+| 256 × 256 | 6 | 1.095 |
 | 512 × 512 | 12 | 3.874 |
 | 1,024 × 1,024 | 12 | 35.660 |
 | 2,048 × 2,048 | 12 | 183.816 |

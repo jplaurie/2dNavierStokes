@@ -232,61 +232,60 @@ GitHub Actions workflow.
 
 ## Performance benchmark
 
-The measurements were made on 2026-12-11 on an AMD Ryzen 9 9900X and NVIDIA GeForce
-RTX 5070. They time complete **unforced ETD4-B steps**, with 3/2-rule padding, one serial
-CPU core, 12 OpenMP threads, 12 single-threaded MPI ranks, or one GPU. CUDA graph replay
-is enabled in the backend comparison. Host FFT planning uses `estimate`.
+The measurements time complete **unforced ETD4-B steps** with 3/2-rule padding on an AMD
+Ryzen 9 9900X and NVIDIA GeForce RTX 5070. The CPU/OpenMP rows were refreshed with FFTW's
+OpenMP library (`fftw3_omp`). The serial CPU, single-threaded MPI ranks, and CUDA rows
+retain their original trials. CUDA graph replay is enabled in the backend comparison.
+FFTW planning uses `estimate`.
 
 ![Current backend timestep time and speedup](benchmarks/backend_scaling.svg)
 
-Median time per timestep in **milliseconds**, from three calibrated trials.
+Median time per timestep in **milliseconds**.
 
 | Grid | CPU serial | OpenMP (12 threads) | MPI (12 ranks) | CUDA FP64 + graph | CUDA mixed + graph |
 | ---: | ---: | ---: | ---: | ---: | ---: |
-| 512 × 512 | 28.612 | 28.895 | 11.771 | 3.858 | 0.509 |
-| 1,024 × 1,024 | 160.342 | 127.969 | 71.554 | 14.776 | 2.522 |
-| 2,048 × 2,048 | 772.575 | 296.541 | 452.675 | 65.019 | 12.364 |
-| 4,096 × 4,096 | 4657.913 | 1148.661 | 3319.881 | 281.915 | 71.477 |
+| 64 × 64 | 0.431 | 0.530 | 0.508 | 0.164 | 0.069 |
+| 128 × 128 | 1.700 | 1.121 | 0.872 | 0.326 | 0.090 |
+| 256 × 256 | 5.875 | 1.347 | 3.086 | 0.911 | 0.170 |
+| 512 × 512 | 28.612 | 3.924 | 11.771 | 3.858 | 0.509 |
+| 1,024 × 1,024 | 160.342 | 35.880 | 71.554 | 14.776 | 2.522 |
+| 2,048 × 2,048 | 772.575 | 184.151 | 452.675 | 65.019 | 12.364 |
+| 4,096 × 4,096 | 4657.913 | 996.429 | 3319.881 | 281.915 | 71.477 |
 
-At 4,096 × 4,096, mixed CUDA took 71.48 ms per step, a 65.2× speedup
-over serial CPU on this machine.
+At 4,096 × 4,096, 12 OpenMP threads took 996.43 ms per step, a 4.67×
+speedup over the serial reference.
 
-Each trial targets one second of timed work and one second of warm-up, with at least three
-measured and two warm-up steps. The largest CPU cases therefore run longer. Planning,
-initialization, warm-up, final-state download and checksum, diagnostics, and file output
-are outside the timed interval. Synchronization is included at both boundaries. Error bars
-show the observed minimum and maximum. The plots use three trials per point, with six
-additional trials per plot for the 12-thread OpenMP point at 128 × 128.
+Each point uses three trials, with six additional trials for the 12-thread OpenMP point
+at 128 × 128. Error bars span the observed minimum and maximum. Each trial targets one
+second of timed work and one second of warm-up, with at least three measured and two
+warm-up steps. Planning, initialization, warm-up, final-state download and checksum,
+diagnostics, and file output are outside the timed interval. Synchronization is included
+at both boundaries.
 
-The CPU thread sweep uses one hardware thread per physical core. The full assigned CPU mask
-is available to both the OpenMP and FFTW pthread workers.
+The CPU thread sweep uses one hardware thread per physical core.
 
 ![CPU thread scaling](benchmarks/thread_scaling.svg)
 
 | Grid | Lowest-median OpenMP thread count | Time per step (ms) |
 | ---: | ---: | ---: |
-| 64 × 64 | 4 | 0.350 |
-| 128 × 128 | 1 | 1.711 |
-| 256 × 256 | 4 | 4.825 |
-| 512 × 512 | 4 | 23.026 |
-| 1,024 × 1,024 | 4 | 105.956 |
-| 2,048 × 2,048 | 12 | 305.301 |
+| 64 × 64 | 4 | 0.247 |
+| 128 × 128 | 4 | 0.805 |
+| 256 × 256 | 8 | 1.300 |
+| 512 × 512 | 12 | 3.874 |
+| 1,024 × 1,024 | 12 | 35.660 |
+| 2,048 × 2,048 | 12 | 183.816 |
 
-At 128 × 128, the eight-thread sweep ranged from 2.37 to 19.09 ms per step. The 12-thread
-slowdown recurred in a follow-up using the same executable and CPU mask. Eleven of the
-twelve new trials took 18.55–25.10 ms, and one took 3.41 ms. With the original trials
-included, the 12-thread median is 22.64 ms in the backend comparison and 21.39 ms in
-the thread sweep. Their full ranges are 17.08–25.10 ms and 3.41–24.80 ms, respectively.
+At 128 × 128, the refreshed 12-thread sweep had a median of 1.117 ms per step and
+a range of 0.987–1.136 ms across nine trials. The previous
+pthread-linked sweep had a median of 21.39 ms at the same point.
 
-The mixed CUDA path retains state and integration in FP64 and uses FP32 for padded FFT fields
+Mixed CUDA retains state and integration in FP64 and uses FP32 for padded FFT fields
 and the physical Jacobian product. At 2,048 × 2,048, the ratio of ordinary-launch time to
-graph-replay time was 1.00× in FP64 and 1.00× in mixed precision. These ratios use
-medians from separate campaigns.
+graph-replay time was 1.00× in FP64 and 1.00× in mixed precision, using the retained CUDA
+campaign medians.
 
-Host activity was sampled about every two seconds in the original campaigns with the desktop
-session active. No other GPU compute processes were observed. Peak sampled background CPU
-use was equivalent to 0.54 logical CPUs. Raw measurements, executable and source hashes,
-CMake configuration, and reproduction commands are in the [benchmark guide](benchmarks/README.md).
+Raw measurements, executable and source hashes, sampled activity, build settings, and
+reproduction commands are in the [benchmark guide](benchmarks/README.md).
 
 ## Quick start
 
@@ -368,7 +367,7 @@ launched.
 | `writeModeDiagnostics` | Write selected Fourier modes to `modes.csv`. |
 | `fieldOutputFormat` | Physical snapshots: `text`, `hdf5`, or `both`. |
 | `hdf5CompressionLevel` | Deflate level from `0` (off) through `9`. |
-| `fftwPlanning` | FFTW planner: `estimate`, `measure`, or `patient`. |
+| `fftwPlanning` | FFTW planner (`measure` by default, with `estimate` and `patient` also available). |
 | `fftwWisdomFile` | Optional FFTW wisdom file to import and update. |
 | `cudaGraphEnabled` | Capture/replay the CUDA timestep on CUDA backends. |
 | `threadCount` | Host threads per process; `0` uses the OpenMP default. |
@@ -384,6 +383,7 @@ configuration, selected backend, and actual random seed to
 `measure` and `patient` spend more time constructing FFT plans but can improve
 repeated-transform performance. `fftwWisdomFile` persists those plans; MPI
 broadcasts imported wisdom and gathers updated wisdom before rank zero saves it.
+Use the same wisdom file and backend configuration to reuse the FFT plans across restarts.
 
 `annulus` and `exponential` are Gaussian white-in-time spectral forcing. A
 positive `targetEnergyInjectionRate` normalizes their amplitude. `singleMode`

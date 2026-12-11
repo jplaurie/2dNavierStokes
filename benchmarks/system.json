@@ -133,9 +133,16 @@
       "cuda_graph": 0,
       "resolution": 128,
       "trials": 6,
-      "generated_utc": "2026-12-11T10:06:16.088220+00:00",
-      "completed_utc": "2026-12-11T10:06:26.676500+00:00",
-      "executable_sha256": "0cde7b52fe6f17679fc278a0f32ebc30e90725f8fc51d0f06bdd489409e96d53",
+      "generated_utc": "2026-12-11T11:55:23.052862+00:00",
+      "completed_utc": "2026-12-11T11:55:37.082041+00:00",
+      "host_activity": {
+        "sampling_interval_seconds": 2,
+        "sample_count": 7,
+        "peak_sampled_external_cpu_core_equivalents": 0.135
+      },
+      "fftw_thread_library": "fftw3_omp",
+      "openmp_wait_policy": "runtime default",
+      "executable_sha256": "75d42c99d8eb4650f36d758c9ef0a6973e0071b1b5fb693281d3c37cfab0d69f",
       "cpu_mask": [
         0,
         1,
@@ -149,15 +156,89 @@
         9,
         10,
         11
-      ],
-      "host_activity": {
-        "sampling_interval_seconds": 2,
-        "sample_count": 6,
-        "other_gpu_compute_processes_observed": [
-          "chrome"
-        ],
-        "peak_sampled_external_cpu_core_equivalents": 0.128
-      }
+      ]
     }
-  ]
+  ],
+  "openmp_refresh": {
+    "generated_utc": "2026-12-11T11:54:14.619783+00:00",
+    "completed_utc": "2026-12-11T11:55:23.015472+00:00",
+    "cpu_model": "AMD Ryzen 9 9900X 12-Core Processor",
+    "git_commit": "660c759fc177acdb981b8c1e72a21cf203a55370",
+    "git_dirty": true,
+    "resolutions": [
+      64,
+      128,
+      256,
+      512,
+      1024,
+      2048,
+      4096
+    ],
+    "trials": 3,
+    "target_timed_seconds_per_trial": 1.0,
+    "target_warmup_seconds": 1.0,
+    "minimum_timed_steps": 3,
+    "warmup_steps_minimum": 2,
+    "cpu_masks_by_thread_count": {
+      "12": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ]
+    },
+    "cpu_thread_counts": null,
+    "executables": {
+      "cpu": {
+        "path": "/tmp/fftw-measure-default/build-ns/ns2d_benchmark_cpu",
+        "sha256": "75d42c99d8eb4650f36d758c9ef0a6973e0071b1b5fb693281d3c37cfab0d69f"
+      }
+    },
+    "fftw_planning": "estimate",
+    "fftw_thread_library": "fftw3_omp",
+    "openmp_wait_policy": "runtime default",
+    "host_activity": {
+      "sampling_interval_seconds": 2,
+      "sample_count": 34,
+      "peak_sampled_external_cpu_core_equivalents": 0.438
+    },
+    "source_hashes": {
+      "src/backend.hpp": "21af4d1af63379c3b18ec47d5fa49e280fcfcf4dc145192eeac9a3c54006e53c",
+      "src/backend_cpu.cpp": "a29e5793529d170801b09cc38a66d70d4fb069aa26c18e795e992cd7fe69afae",
+      "src/backend_cuda.cu": "fc0cbf0d1b22813c52a82bbd8eacd67f4125d54f8ec99f5c4e4ef25d4eaf24c9",
+      "src/backend_mpi.cpp": "d798520102c426df42e6800a37f3f15af194e2b5fd56f28ea4e4b080a911a5b4",
+      "src/benchmark.cpp": "e1269aebaa9eb3839d7da3f64042345e2e991f259bb9cafcb6f94ee228917932",
+      "src/diagnostics.cpp": "d7c2aa099dbc50522fec1bfe78142ae4f6475a6291539dee8e5c3e5e791541ff",
+      "src/fftw_utils.cpp": "0fdd67adde94e80c38c8a7abf1b104d4e2dbf89bc13d11ccfd5a2f9ccca1b6d1",
+      "src/fftw_utils.hpp": "3d972bf81f1c4236bbd07c34ee6921769f22175c8de89f20b8432fc1b2a13790",
+      "src/hdf5_export.cpp": "4170cbcc7850529674633969e4610c9c1946ffbed3f21ce52a6708ddc6753b97",
+      "src/hdf5_io.cpp": "4974cc25416025bcda67637a5981d78aca31b6cb3dbd2c4bbcbeb309dbd682db",
+      "src/hdf5_io.hpp": "b076ebb6af51176b9a453fed9922635b41362827c585f8fc792514027cd0a9a9",
+      "src/host_stepper.hpp": "84e8cd895eb8dcd3df2a2c559859f248dc060fce94093fbeba9efbbaa598c997",
+      "src/integrator.hpp": "6f56905f60e42d724596823c997fdbc91cc08d80363c0b9b70f552db122e2877",
+      "src/main.cpp": "e5eef1fd67bcf6817c97414435bf2187b2d80567be861c68eacd4ab9fa90370e",
+      "src/output.cpp": "afa520f791ee7355914b647adf7a3729d8587b63561749c15a1838416469fe81",
+      "src/output.hpp": "34a22abb5b33b0be32a3fe53cb53724f2d277bafb9a92a13e75efcb4e898395f",
+      "src/output_transaction.cpp": "44441478966fd9fb1f649fc841338e65f2f9e440930cef452202120d36ec9c50",
+      "src/parallel.hpp": "f3a6dca44d784e4fd20577cfe4ae59ea66d8ac8ab54dfd28e0060bedc7252a75",
+      "src/parameters.cpp": "5952084e776e7979ff539c2840f7c224d14f70f8c5f9574e6e1e18c9df38a068",
+      "src/parameters.hpp": "1e427657340bd069c525651d6fcdd9cca1ad917a451f3130e72886f8683731d8",
+      "src/solver.cpp": "545862ceb4d07e1347137cc15fb2a78f099b698f0d9c26045f2a5773bb5e015d",
+      "src/solver.hpp": "b14d756644233beaa1edf71134dc8aad2474af24f1f1e57fbb776c0eb6a06bcf",
+      "src/spectral.cpp": "0f9185aadef3d6dcc34ba07c48d559e57122a5548c7d99cf43b0ba4fc0378ae5",
+      "src/spectral.hpp": "67ad3851b4ddf063859a48e09303803649c8ba02e2e0d7600b4abc27b6cc6d1a",
+      "benchmarks/plot_benchmarks.py": "0c807f7612c39b3074be90be82ee10d870d14c20978bf5a7305d7bb6fa59f9d1",
+      "benchmarks/run_benchmarks.py": "588f7d43fb0ad8d4c570635fa41f41148e82c1b9a6935a9e6f18e38ca25c7e77"
+    },
+    "working_diff_sha256": "4a5e03557630f1f6380fed62e7603061b9861b97156c09e0ea5c9cf97a4dce3a",
+    "replaces": "CPU/OpenMP"
+  }
 }

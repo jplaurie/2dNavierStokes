@@ -19,11 +19,12 @@ def require(condition, message):
 
 def parameters(folder, **changes):
     folder.mkdir(parents=True, exist_ok=True)
+    # Keep FFT plans fixed across invocations that compare exact trajectories.
     p = dict(nx=16, ny=16, aspectRatio=1, timeStep=0.01,
              numberOfSteps=1, outputIntervalSteps=100000,
              integrator="etd4", forcingEnabled="false", viscosity=0.1,
              viscosityOrder=1, linearDrag=0, betaPlane="false",
-             randomSeed=12345, threadCount=1,
+             randomSeed=12345, threadCount=1, fftwPlanning="estimate",
              dataDirectory=folder / "data", outputDirectory=folder / "output")
     p.update(changes)
     (folder / "run.params").write_text("".join(f"{k} {v}\n" for k, v in p.items()))

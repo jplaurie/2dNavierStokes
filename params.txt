@@ -39,7 +39,7 @@ writeModeDiagnostics true
 # HDF5 reduces field-file size on HDF5-enabled builds; CSVs remain unchanged.
 fieldOutputFormat text
 hdf5CompressionLevel 0
-fftwPlanning estimate
+fftwPlanning measure
 # fftwWisdomFile ns2d_fftw.wisdom
 # CUDA graphs are optional; the recorded benchmarks show little benefit here.
 cudaGraphEnabled false

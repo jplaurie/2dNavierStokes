@@ -4,7 +4,7 @@
 #include <filesystem>
 
 namespace {
-unsigned planningFlags = FFTW_ESTIMATE;
+unsigned planningFlags = FFTW_MEASURE;
 std::filesystem::path wisdomPath;
 } // namespace
 

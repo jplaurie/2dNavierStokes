@@ -1,5 +1,9 @@
 # Backend benchmarks
 
+The current CPU/OpenMP series uses `fftw3_omp`. The serial CPU, single-threaded MPI
+rank, and CUDA trials retain their original settings. The original measurements and the
+OpenMP refresh are identified separately in the JSON metadata.
+
 This benchmark times complete unforced ETD4-B timesteps on square grids with 3/2-rule padding. Each step
 contains four nonlinear right-hand-side evaluations; each evaluation performs four inverse FFTs,
 one physical-space Jacobian product, and one forward FFT.
@@ -20,8 +24,7 @@ python3 benchmarks/plot_benchmarks.py
 By default, CPU/OpenMP and MPI use one worker per detected physical core. MPI uses single-threaded
 ranks, and `CPU serial` is linked to code compiled without OpenMP or threaded FFTW. On Linux,
 the runner uses `taskset` when available to assign one logical CPU per physical core before using
-SMT siblings. OpenMP binding is disabled inside the process so OpenMP and FFTW's pthread workers
-can use the same assigned mask. The mixed CUDA backend retains the spectral state, integrator stages, coefficients, forcing, and noise in FP64;
+SMT siblings. The process CPU mask applies to both the solver’s OpenMP loops and the FFTs. The mixed CUDA backend retains the spectral state, integrator stages, coefficients, forcing, and noise in FP64;
 only the padded FFT fields and physical-space Jacobian product use FP32.
 
 Each benchmark links the same compiled backend as
@@ -63,7 +66,7 @@ python3 benchmarks/plot_benchmarks.py
 The `--cuda-graph` flag affects CUDA executables only. Without it the runner
 measures ordinary CUDA launches. `--fftw-planning estimate|measure|patient`
 selects host FFT planning explicitly; planning remains outside the timed region.
-The default is `estimate` for both the benchmark and the solver.
+The benchmark defaults to `estimate`. The solver defaults to `measure`.
 
 Measure CPU thread scaling with a separate campaign.
 
@@ -93,7 +96,7 @@ without a serial baseline has no speedup curves.
 - `cuda_launch_results.csv` / `cuda_launch_system.json`: FP64 and mixed CUDA,
   64²–4096², graphs disabled, with all other benchmark settings retained.
 
-All three campaigns use three trials per configuration, a one-second timing
+The regular sweeps use three trials per configuration, a one-second timing
 and warm-up target, at least three measured steps and at least two warm-up steps.
 The three JSON files record executable hashes, source hashes, process CPU masks,
 and sampled host activity. The Release build used CUDA architecture 120
@@ -103,8 +106,8 @@ use the [backend regression tests](../README.md#build-and-test).
 ### 128 × 128 OpenMP follow-up
 
 The backend comparison and the CPU sweep each include six additional 12-thread trials at
-128 × 128. Each follow-up used the original executable, physical-core mask, FFTW planning
-mode, and calibration targets. The appended CSV rows use trial IDs 4 through 9 for that
+128 × 128. Each follow-up used the refreshed OpenMP-linked executable, physical-core mask,
+FFTW planning mode, and calibration targets. The appended CSV rows use trial IDs 4 through 9 for that
 point. The plot uses all nine trials for its median and observed range. All other points
 retain their original trials.
 
@@ -115,3 +118,7 @@ python3 benchmarks/run_benchmarks.py --build-dir build/release \
   --backends cpu --resolutions 128 --cpu-threads 12 --trials 6 \
   --output /tmp/ns2d-128-followup.csv --metadata /tmp/ns2d-128-followup.json
 ```
+
+The eight-thread configuration at 256 × 256 was recalibrated because its initial
+timed intervals fell well below the target duration. The CSV contains the repeated
+trials, and `calibration_repeats` in the OpenMP refresh metadata records both settings.

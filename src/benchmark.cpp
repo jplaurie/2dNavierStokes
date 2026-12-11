@@ -32,6 +32,8 @@ int main(int argc, char **argv) {
                                      "[warmup-steps] [threads] [cuda-graph:0|1] [fftw-planning]");
 
         Parameters parameters;
+        // Preserve the published benchmark planning mode.
+        parameters.fftwPlanning = FftwPlanning::estimate;
         parameters.nx = parameters.ny = parseInteger<std::size_t>(argv[1], "resolution");
         const std::uint64_t measuredSteps =
             parseInteger<std::uint64_t>(argv[2], "measured step count");

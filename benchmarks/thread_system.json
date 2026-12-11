@@ -138,5 +138,39 @@
     "sample_count": 129,
     "other_gpu_compute_processes_observed": [],
     "peak_sampled_external_cpu_core_equivalents": 0.226
-  }
+  },
+  "additional_trials": [
+    {
+      "backend": "CPU/OpenMP",
+      "workers": 12,
+      "cuda_graph": 0,
+      "resolution": 128,
+      "trials": 6,
+      "generated_utc": "2026-12-11T10:06:28.274079+00:00",
+      "completed_utc": "2026-12-11T10:06:37.212053+00:00",
+      "executable_sha256": "0cde7b52fe6f17679fc278a0f32ebc30e90725f8fc51d0f06bdd489409e96d53",
+      "cpu_mask": [
+        0,
+        1,
+        2,
+        3,
+        4,
+        5,
+        6,
+        7,
+        8,
+        9,
+        10,
+        11
+      ],
+      "host_activity": {
+        "sampling_interval_seconds": 2,
+        "sample_count": 5,
+        "other_gpu_compute_processes_observed": [
+          "chrome"
+        ],
+        "peak_sampled_external_cpu_core_equivalents": 0.144
+      }
+    }
+  ]
 }

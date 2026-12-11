@@ -54,11 +54,22 @@ def main() -> None:
         if not value > 0 or not math.isfinite(value):
             parser.error("invalid benchmark time")
         samples.setdefault(key, {}).setdefault(int(row["resolution"]), []).append(value)
+    additions = metadata.get("additional_trials", [])
+    extra_trials = {
+        ((entry["backend"], entry["workers"], entry["cuda_graph"]), entry["resolution"]):
+            entry["trials"] for entry in additions
+    }
+    if len(extra_trials) != len(additions):
+        parser.error("duplicate additional-trial entries in metadata")
     for key, resolutions in samples.items():
         if set(resolutions) != set(metadata["resolutions"]):
             parser.error("benchmark CSV is missing a requested resolution")
-        if any(len(values) != metadata["trials"] for values in resolutions.values()):
-            parser.error("benchmark CSV has an incomplete trial count")
+        for resolution, values in resolutions.items():
+            expected = metadata["trials"] + extra_trials.pop((key, resolution), 0)
+            if len(values) != expected:
+                parser.error("benchmark CSV has an incomplete trial count")
+    if extra_trials:
+        parser.error("benchmark CSV is missing a configuration with additional trials")
     configurations = sorted(samples, key=lambda key: (ORDER.index(key[0]), key[1], key[2]))
     labels = {}
     colors, markers = {}, {}

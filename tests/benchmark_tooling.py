@@ -107,6 +107,39 @@ class BenchmarkTests(unittest.TestCase):
                     self.assertIn(error,process.stderr)
                     self.assertFalse(prefix.with_suffix(".png").exists())
 
+    @unittest.skipUnless(importlib.util.find_spec("matplotlib"), "Matplotlib is optional")
+    def test_plot_counts_additional_trials_only_at_the_recorded_point(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            directory = Path(temporary)
+            source = directory / "results.csv"
+            metadata = directory / "system.json"
+            metadata.write_text(json.dumps({
+                "status": "complete", "trials": 2, "resolutions": [128, 256],
+                "cpu_model": "test CPU", "gpu": "none",
+                "additional_trials": [{"backend": "CPU/OpenMP", "workers": 12,
+                                       "cuda_graph": 0, "resolution": 128, "trials": 1}],
+            }))
+            rows = [{"backend": "CPU/OpenMP", "cpu_threads": 12, "mpi_ranks": 1,
+                     "resolution": n, "trial": trial, "seconds_per_step": .001}
+                    for n in (128, 256) for trial in (1, 2)]
+            extra = dict(rows[0], trial=3)
+            environment = dict(os.environ, MPLBACKEND="Agg",
+                               MPLCONFIGDIR=str(directory / "matplotlib"))
+            command = [sys.executable, str(ROOT / "benchmarks/plot_benchmarks.py"),
+                       "--input", str(source), "--metadata", str(metadata),
+                       "--output-prefix", str(directory / "chart")]
+            for extra_rows in ([extra], [dict(extra, resolution=256)], []):
+                with source.open("w", newline="") as stream:
+                    writer = csv.DictWriter(stream, fieldnames=list(rows[0]))
+                    writer.writeheader()
+                    writer.writerows(rows + extra_rows)
+                result = subprocess.run(command, env=environment, capture_output=True, text=True)
+                if extra_rows == [extra]:
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                else:
+                    self.assertNotEqual(result.returncode, 0)
+                    self.assertIn("incomplete trial count", result.stderr)
+
 
 if __name__=="__main__":
     unittest.main()

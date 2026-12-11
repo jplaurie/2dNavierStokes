@@ -99,3 +99,19 @@ The three JSON files record executable hashes, source hashes, process CPU masks,
 and sampled host activity. The Release build used CUDA architecture 120
 (`-DNS2D_CUDA_ARCHITECTURES=120`) for the RTX 5070. To check a build on your own hardware,
 use the [backend regression tests](../README.md#build-and-test).
+
+### 128 × 128 OpenMP follow-up
+
+The backend comparison and the CPU sweep each include six additional 12-thread trials at
+128 × 128. Each follow-up used the original executable, physical-core mask, FFTW planning
+mode, and calibration targets. The appended CSV rows use trial IDs 4 through 9 for that
+point. The plot uses all nine trials for its median and observed range. All other points
+retain their original trials.
+
+To repeat this measurement after building the Release benchmark executable:
+
+```bash
+python3 benchmarks/run_benchmarks.py --build-dir build/release \
+  --backends cpu --resolutions 128 --cpu-threads 12 --trials 6 \
+  --output /tmp/ns2d-128-followup.csv --metadata /tmp/ns2d-128-followup.json
+```

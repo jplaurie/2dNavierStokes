@@ -255,7 +255,8 @@ Each trial targets one second of timed work and one second of warm-up, with at l
 measured and two warm-up steps. The largest CPU cases therefore run longer. Planning,
 initialization, warm-up, final-state download and checksum, diagnostics, and file output
 are outside the timed interval. Synchronization is included at both boundaries. Error bars
-show the observed minimum and maximum of three trials.
+show the observed minimum and maximum. The plots use three trials per point, with six
+additional trials per plot for the 12-thread OpenMP point at 128 × 128.
 
 The CPU thread sweep uses one hardware thread per physical core. The full assigned CPU mask
 is available to both the OpenMP and FFTW pthread workers.
@@ -271,15 +272,18 @@ is available to both the OpenMP and FFTW pthread workers.
 | 1,024 × 1,024 | 4 | 105.956 |
 | 2,048 × 2,048 | 12 | 305.301 |
 
-At 128 × 128, step times ranged from 2.37 to 19.09 ms with eight threads and from
-4.49 to 23.26 ms with 12 threads. The plot retains the full observed ranges.
+At 128 × 128, the eight-thread sweep ranged from 2.37 to 19.09 ms per step. The 12-thread
+slowdown recurred in a follow-up using the same executable and CPU mask. Eleven of the
+twelve new trials took 18.55–25.10 ms, and one took 3.41 ms. With the original trials
+included, the 12-thread median is 22.64 ms in the backend comparison and 21.39 ms in
+the thread sweep. Their full ranges are 17.08–25.10 ms and 3.41–24.80 ms, respectively.
 
 The mixed CUDA path retains state and integration in FP64 and uses FP32 for padded FFT fields
 and the physical Jacobian product. At 2,048 × 2,048, the ratio of ordinary-launch time to
 graph-replay time was 1.00× in FP64 and 1.00× in mixed precision. These ratios use
 medians from separate campaigns.
 
-Host activity was sampled about every two seconds across the campaigns with the desktop
+Host activity was sampled about every two seconds in the original campaigns with the desktop
 session active. No other GPU compute processes were observed. Peak sampled background CPU
 use was equivalent to 0.54 logical CPUs. Raw measurements, executable and source hashes,
 CMake configuration, and reproduction commands are in the [benchmark guide](benchmarks/README.md).
